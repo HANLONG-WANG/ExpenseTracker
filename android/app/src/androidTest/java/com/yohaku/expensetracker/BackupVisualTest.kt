@@ -45,7 +45,8 @@ class BackupVisualTest {
             }
         }
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val directory=File(context.getExternalFilesDir(null),"backup-visual").apply{mkdirs()}
+        val output=InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let{File(it)}?:context.getExternalFilesDir(null)
+        val directory=File(output,"backup-visual").apply{mkdirs()}
         fun capture(tag:String,name:String) {
             if (!visualEnabled()) return
             ui.onNodeWithTag(tag).captureToImage().asAndroidBitmap().let{bitmap->

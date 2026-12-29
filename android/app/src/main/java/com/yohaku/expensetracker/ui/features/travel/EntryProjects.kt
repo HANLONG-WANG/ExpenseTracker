@@ -153,8 +153,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             if(line.final)YField(word("差额原因","差額の理由"),line.reason,{patch(updated.copy(reason=it))})
         }
     }else if(d.id==null){
-        val possible=s.placeMerchants.filter{it.merchantId==d.merchantId&&it.locationId!=null}
-        val nodes=plan.nodes.filter{n->n.date==d.date&&!n.skipped&&possible.any{it.placeId==n.place}}
+        val possible=s.placeMerchants.filter{it.merchantId==d.merchantId && it.locationId!=null}.map{it.placeId}.toSet()
+        val nodes=plan.nodes.filter{n->n.date==d.date && !n.skipped && s.placeRoot(n.place) in possible}
         val options=items
         val matches=options.filter{(c,_,_)->nodes.any{it.id==c.target||it.order==c.target}}
         if(options.isNotEmpty())YSelect(if(matches.isEmpty())word("旅行项目","旅の項目")else word("关联今日行程","今日の旅程を関連付け"),"",

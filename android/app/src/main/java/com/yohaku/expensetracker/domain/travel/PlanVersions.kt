@@ -56,64 +56,176 @@ fun Itinerary.swap(a:String,b:String):Itinerary {
     return restore(source,setOf(a,b),true)
 }
 
-data class Optimization(val result:Itinerary,val missing:Boolean,val changed:Boolean)
-fun Itinerary.optimize(date:String,window:String,now:Long,extraLocks:Set<String> = emptySet()):Optimization {
-    val original=stops(date)
-    val times=times(date).rows.associateBy{it.stop.id}
-    fun movable(n:Stop):Boolean {
+enum class OptimizationOutcome { NO_REORDER, INCOMPLETE_TIMING, MISSING_LEGS, PARTIAL, COMPARED, GROUPED, IMPROVED }
+
+/** Missing data in rejected trials explains a no-op but never changes the displayed route's totals. */
+data class Optimization(val result:Itinerary,val missing:Boolean,val changed:Boolean,val outcome:OptimizationOutcome) {
+    val grouped get()=outcome==OptimizationOutcome.GROUPED
+}
+
+fun Timeline.missingLegs():List<Pair<Stop,Stop>> =
+    rows.filter{it.stop.geographic && !it.stop.skipped}.zipWithNext().mapNotNull{(a,b)->
+        val edge=b.move
+        if(edge?.ride!=null || edge==null && a.stop.endpoint!=null && a.stop.endpoint==b.stop.place)null
+        else a.stop to b.stop
+    }
+
+private fun Timeline.walkKnown()=rows.mapNotNull{it.move}.all{it.mode=="WALK" || it.walk!=null}
+
+// Scheduled wait starts after the buffer. A through journey already includes intermediate
+// transfers in arrival - departure. A gap at an unrelated reservation is free time.
+val Timeline.waitMinutes get()=rows.sumOf{row->
+    val m=row.move
+    val connection=if(m?.departure!=null)row.wait else m?.wait?:0
+    connection+if(row.stop.kind=="TRANSPORT")row.issues.firstOrNull{it.code==Problem.GAP}?.minutes?:0 else 0
+}
+val Timeline.routeMinutes get()=ride+waitMinutes+rows.sumOf{it.move?.buffer?:0}
+data class RouteDelta(val elapsed:Int,val walking:Int?)
+fun Timeline.routeDelta(after:Timeline):RouteDelta? {
+    if(unknown || after.unknown || (issues+after.issues).any{it.code==Problem.MISSED})return null
+    return RouteDelta(after.routeMinutes-routeMinutes,(after.walking-walking).takeIf{walkKnown() && after.walkKnown()})
+}
+
+// Walks have no implicit fare. Other modes require an explicit quote, including zero.
+fun Itinerary.routePricesKnown(t:Timeline):Boolean {
+    return t.rows.mapNotNull{it.move}.all{m->
+        m.mode=="WALK" || costs.any{it.target==(m.order?:m.id) && !it.cancelled && it.baseAmount(base)!=null}
+    }
+}
+
+private class RouteScore(val warnings:Int,val late:Long,val elapsed:Int,val walking:Int?,estimate:()->Long?) {
+    // Charge the account projection only for candidates still tied on higher priorities.
+    private val cost by lazy(LazyThreadSafetyMode.NONE,estimate)
+    fun improves(other:RouteScore,preferCost:Boolean):Boolean {
+        if(warnings!=other.warnings)return warnings<other.warnings
+        if(late!=other.late)return late<other.late
+        fun byPrice():Boolean? {
+            val a=cost?:return null
+            val b=other.cost?:return null
+            return if(a==b)null else a<b
+        }
+        if(preferCost)byPrice()?.let{return it}
+        if(walking!=null && other.walking!=null && walking!=other.walking)return walking<other.walking
+        if(elapsed!=other.elapsed)return elapsed<other.elapsed
+        return !preferCost && byPrice()==true
+    }
+}
+
+fun Itinerary.optimizationScope(initial:Timeline,window:String,now:Long,extraLocks:Set<String>):Set<String> {
+    fun movable(row:Timed):Boolean {
+        val n=row.stop
         if(locked(n)||n.skipped||n.side!=null||n.id in extraLocks || !n.geographic)return false
-        val start=times[n.id]?.begin
+        val start=row.begin
         return when(window){
             "REST"->start==null || start.toEpochMilli()>=now
-            "AM"->start!=null && start.clockAt(n.zone?:day(date).zone)<"12:00"
-            "PM"->start!=null && start.clockAt(n.zone?:day(date).zone)>="12:00"
+            "AM"->start!=null && start.clockAt(row.zone)<"12:00"
+            "PM"->start!=null && start.clockAt(row.zone)>="12:00"
             else->true
         }
     }
-    val blocks=mutableListOf<List<Int>>()
-    var indices=mutableListOf<Int>()
-    for((i,n) in original.withIndex()){
-        if(movable(n))indices+=i else {if(indices.size>1)blocks+=indices;indices=mutableListOf()}
+    return initial.rows.filter(::movable).map{it.stop.id}.toSet()
+}
+
+fun Itinerary.optimize(date:String,window:String,now:Long,extraLocks:Set<String> = emptySet(),
+                       preferCost:Boolean=false,estimate:(Itinerary)->Long?={plan->
+                           plan.total(date).takeIf{it.missingPrice+it.missingRate==0}?.total
+                       }):Optimization {
+    val original=stops(date)
+    val initial=times(date)
+    val free=optimizationScope(initial,window,now,extraLocks)
+    val blocks=mutableListOf<IntRange>()
+    var first=0
+    for(i in 0..original.size){
+        if(i<original.size && original[i].id in free)continue
+        if(i-first>1)blocks+=first until i
+        first=i+1
     }
-    if(indices.size>1)blocks+=indices
-    fun score(plan:Itinerary):List<Long> {
-        val t=plan.times(date)
-        val money=plan.total(date)
-        return listOf(t.issues.count{it.warning && it.code!=Problem.DETACHED}.toLong(),
-            t.issues.filter{it.code in setOf(Problem.LATE,Problem.MISSED)}.sumOf{it.minutes?.toLong()?:0L},
-            t.walking.toLong(),t.ride.toLong(),(money.missingPrice+money.missingRate).toLong(),money.total)
+    fun Itinerary.score(t:Timeline):RouteScore? {
+        if(t.unknown)return null
+        return RouteScore(t.issues.count{it.warning && it.code!=Problem.DETACHED},
+            t.issues.filter{it.code==Problem.LATE || it.code==Problem.MISSED}.sumOf{it.minutes?.toLong()?:0L},
+            t.routeMinutes,t.walking.takeIf{t.walkKnown()}) {
+            if(routePricesKnown(t))estimate(this) else null
+        }
     }
-    fun better(a:List<Long>,b:List<Long>):Boolean {
-        for(i in a.indices)if(a[i]!=b[i])return a[i]<b[i]
-        return false
+    // A mid-day restart belongs to the first remaining slot, even if its occupant changes.
+    val resumeKey=day(date).resumeBefore
+    val resume=original.indexOfFirst{it.id==resumeKey}
+    fun Itinerary.reorder(list:List<Stop>):Itinerary {
+        val next=replace(date,list).reconcile()
+        if(resume<0 || day(date).resumeBefore==list[resume].id)return next
+        return next.copy(days=days.map{if(it.date==date)it.copy(resumeBefore=list[resume].id)else it})
     }
     var best=this
-    var bestScore=score(this)
-    val unknownClock=times(date).unknown
-    var missing=unknownClock
-    for(m in moves.filter{!it.active && it.order==null && it.date==date && it.ride!=null}){
-        val active=moves.find{it.active && it.pair==m.pair && it.order==null}?:continue
-        if(!movable(nodes.first{it.id==active.from}) && !movable(nodes.first{it.id==active.to}))continue
-        val candidate=best.withMove(m)
-        val score=score(candidate)
-        if(better(score,bestScore)){best=candidate;bestScore=score}
-    }
-    for(block in blocks) {
-        if(unknownClock){
-            val list=best.stops(date).toMutableList()
-            val grouped=block.map{list[it]}.groupBy{it.area}.values.flatten()
-            block.forEachIndexed{i,j->list[j]=grouped[i]}
-            best=best.replace(date,list).reconcile()
-            continue
+    var bestScore=score(initial)
+    var comparedOrder=false
+    var skippedOrder=false
+    var missingLegs=false
+    fun consider(plan:Itinerary,t:Timeline=plan.times(date)){
+        val candidate=plan.score(t)
+        if(plan.nodes!=nodes){
+            if(candidate!=null)comparedOrder=true
+            else{
+                skippedOrder=true
+                if(t.issues.any{it.code==Problem.UNKNOWN_MOVE})missingLegs=true
+            }
         }
-        for(i in block)for(j in block.filter{it!=i && kotlin.math.abs(i-it)<=4}){
+        if(candidate==null)return
+        if(bestScore?.let{candidate.improves(it,preferCost)}!=false){
+            best=plan
+            bestScore=candidate
+        }
+    }
+    // An inactive edge is usable only for its saved direction, date and actual endpoints.
+    // withMove alone would rewrite stale endpoints, even for a previous scheduled service.
+    fun compareRoutes(){
+        val pairs=best.stops(date).pairs().associateBy{(a,b)->a.id to b.id}
+        for(m in moves){
+            if(m.order!=null || m.date!=date || m.from !in free && m.to !in free)continue
+            val (a,b)=pairs[m.pair]?:continue
+            if(!m.matches(a,b) || m.ride==null || facts.any{it.node==b.id})continue
+            val active=best.moves.find{it.active && it.pair==m.pair}?:continue
+            if(active.id!=m.id && active.order==null)consider(best.withMove(m))
+        }
+    }
+    compareRoutes()
+    if(bestScore!=null)for(block in blocks){
+        for(i in block)for(j in maxOf(block.first,i-4)..minOf(block.last,i+4)){
+            if(i==j)continue
             val list=best.stops(date).toMutableList()
             list.add(j,list.removeAt(i))
-            val p=best.replace(date,list).reconcile()
-            if(p.times(date).unknown){missing=true;continue}
-            val s=score(p)
-            if(better(s,bestScore)){best=p;bestScore=s}
+            consider(best.reorder(list))
         }
     }
-    return Optimization(best,missing,best.nodes!=nodes || best.moves!=moves)
+    if(best.nodes!=nodes)compareRoutes()
+
+    // Stable region order is a separate fallback. Never replace an improvement with
+    // an unmeasured permutation, or treat missing regions as one common region.
+    var grouped=false
+    if(best==this){
+        val list=original.toMutableList()
+        for(block in blocks){
+            val known=block.filter{list[it].area.isNotBlank()}
+            val groupedStops=known.map{list[it]}.groupBy{it.area}.values.flatten()
+            known.forEachIndexed{i,j->list[j]=groupedStops[i]}
+        }
+        if(list!=original){
+            val proposal=reorder(list)
+            val timing=proposal.times(date)
+            if(initial.unknown || timing.unknown){
+                best=proposal
+                grouped=true
+            }else consider(proposal,timing)
+        }
+    }
+    val outcome=when{
+        grouped->OptimizationOutcome.GROUPED
+        best!=this->OptimizationOutcome.IMPROVED
+        blocks.isEmpty()->OptimizationOutcome.NO_REORDER
+        comparedOrder && skippedOrder->OptimizationOutcome.PARTIAL
+        comparedOrder->OptimizationOutcome.COMPARED
+        missingLegs->OptimizationOutcome.MISSING_LEGS
+        else->OptimizationOutcome.INCOMPLETE_TIMING
+    }
+    return Optimization(best,initial.unknown || best.times(date).unknown,best!=this,outcome)
 }

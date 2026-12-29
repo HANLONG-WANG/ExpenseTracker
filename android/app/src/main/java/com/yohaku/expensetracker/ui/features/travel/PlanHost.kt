@@ -32,7 +32,13 @@ internal val LocalPlan=compositionLocalOf<PlanUi?>{null}
 internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState,val members:List<Member>,
     val cities:List<City>,val library:List<PlaceItem>,val favorites:List<Favorite>,val assets:List<Asset>,
     val date:String,val select:(String)->Unit,val tab:(String)->Unit,val entry:()->Unit,
-    val map:MapSelection,val basis:MutableState<String?>,val stack:MutableState<List<String>>,val review:MutableState<PlanReview?>,val picked:MutableState<List<String>>) {
+    val map:MapSelection,val basis:MutableState<String?>,val stack:MutableState<List<String>>,val review:MutableState<PlanReview?>,val picked:MutableState<List<String>>,
+    val selecting:MutableState<Boolean>) {
+    val aliases get()=s.placeAliases
+    val scheduled by lazy {
+        p.nodes.asSequence().filter{it.date.isNotBlank() && !it.skipped}
+            .flatMap{sequenceOf(it.place,it.exitPlace)}.mapNotNull(s::placeRoot).toSet()
+    }
     lateinit var record:(EventEntity)->Unit
     lateinit var begin:(com.yohaku.expensetracker.domain.model.EntryDraft)->Unit
     val t get()=state.trip
@@ -43,13 +49,24 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     val now get()=vm.repository.clock.millis()
     val close:()->Unit={stack.value=stack.value.dropLast(1)}
     fun show(page:String,id:String=""){stack.value+=page+"|"+id}
-    fun clear(){stack.value=emptyList();picked.value=emptyList()}
+    fun clear(){stack.value=emptyList();picked.value=emptyList();selecting.value=false}
+    fun beginSelection(){
+        clear()
+        tab("plan")
+        selecting.value=true
+    }
+    fun dayCity(d:DayPlan):City? {
+        val id=d.city?:p.stops(d.date).firstOrNull{!it.skipped && it.area.isNotBlank()}?.area
+        return if(id==null)cities.singleOrNull() else cities.find{it.id==id}
+    }
     fun place(id:String?)=library.find{it.place.id==id}
-    fun photo(id:String?)=assets.find{id!=null && it.placeId==id && it.mime.startsWith("image/")}
+    fun photo(id:String?)=assets.find{id!=null && (it.placeId==id || aliases[it.placeId]==id) && it.mime.startsWith("image/")}
     fun scopedPlaces(query:String,current:String?=null):List<PlaceItem>{
         val ids=favorites.map{it.placeId}+p.nodes.flatMap{listOfNotNull(it.place,it.exitPlace)}+
             p.orders.flatMap{listOfNotNull(it.place)+it.segments.flatMap{s->listOfNotNull(s.origin,s.destination)}}+listOfNotNull(current)
-        return library.filter{item->if(query.isBlank())item.place.id in ids else with(item.fields){
+        val roots=ids.map{aliases[it]?:it}.toSet()+listOfNotNull(current)
+        return library.filter{item->if(item.place.id in aliases && item.place.id!=current)false
+        else if(query.isBlank())item.place.id in roots else with(item.fields){
             listOf(name,localName,address,mapUri).any{it.contains(query,true)}
         }}
     }
@@ -63,7 +80,8 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     }
     fun withPlace(n:Stop,before:String?):Itinerary {
         val plan=p.insert(n,before)
-        val pref=favorites.find{it.placeId==n.place}?.preference?:place(n.place)?.place?.preference?:return plan
+        val root=s.placeRoot(n.place)
+        val pref=favorites.find{it.placeId==root}?.preference?:place(root)?.place?.preference?:return plan
         if(pref.estimate==null)return plan
         val q=Quote(pref.estimate,pref.partySize?:available.size,pref.priceUnit=="PERSON").allocate(available.map{it.id},null)
         return plan.price(Cost(n.id,n.title,q),n.id)
@@ -109,7 +127,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     val active=date?.takeIf{key->state.plan.days.any{it.date==key}}?:today.takeIf{it in trip.reviewedStart..trip.reviewedEnd}?:state.plan.days.first().date
     return PlanUi(vm,s,state,detail.members,detail.cities,library,favorites,assets+photos,active,select,tab,{entry(date?:today.takeIf{local.phase==Phase.TODAY})},rememberSaveable(trip.tripUuid,saver=MapSelection.saver){MapSelection()},rememberSaveable(trip.tripUuid){mutableStateOf(null)},
         rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())},remember(trip.tripUuid){mutableStateOf(null)},
-        rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())})
+        rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())},rememberSaveable(trip.tripUuid){mutableStateOf(false)})
 }
 
 @Composable internal fun PlanUi.Sheets(){
@@ -143,7 +161,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
             "calendar"->CalendarPage(id)
             "usage"->UsagePage(close)
             "region"->SearchPage(vm,s,t,map.near,close,viewport=map.region)
-            "search"->SearchPage(vm,s,t,map.near,close,poi=id.ifEmpty{null})
+            "search"->SearchPage(vm,s,t,map.near,close,poi=id.ifEmpty{null},initialRevision=map.nearRevision.takeIf{map.near!=null})
             "pin"->PinPage()
             "insert"->place(id)?.let{InsertPage(it,null,close)}
             "weather"->Weather()
@@ -178,12 +196,17 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
             "alt"->Versions(true)
             "optimize"->Optimize(id=="rest")
             "files"->TripFileSheet(t,vm,close)
-            "place"->place(id.substringBefore('/'))?.let{item->
-                YSheet(item.fields.name,close){
-                    YLink(word("分享地点","場所を共有"),{show("product","site:"+item.place.id)})
-                    val rev by produceState<PlaceRevision?>(null,item){value=vm.travel.places.revisions(t.bookId,item.place.id).first().firstOrNull{it.id==id.substringAfter('/',item.place.currentRevisionId)}}
-                    val sources by produceState<List<FieldSource>>(emptyList(),rev){rev?.let{value=vm.travel.places.sources(t.bookId,it.id)}}
-                    rev?.let{r->PlaceHero(vm,item.copy(fields=r.fields),t,cities.find{it.id==item.place.cityId},emptyList(),r,sources)}
+            "place"->{
+                val source=id.substringBefore('/')
+                val root=s.placeRoot(source)
+                place(root)?.let{item->
+                    val labels by remember(t.bookId,t.activityId){
+                        vm.travel.places.tags(t.bookId,t.activityId)
+                    }.collectAsStateWithLifecycle(emptyList())
+                    CompositionLocalProvider(LocalTravelDay provides date){
+                        PlaceDetail(s,vm,t,item,favorites.find{it.placeId==root},labels.filter{it.placeId==root},
+                            modal=true,revision=id.substringAfter('/',"").takeUnless{it.isBlank() || it=="null"},close=close)
+                    }
                 }
             }
         }
@@ -191,7 +214,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     review.value?.let{r->
         val busy by vm.busy.collectAsStateWithLifecycle()
         YSheet(travelText(R.string.travel_confirm_changes),{review.value=null},danger=r.after.nodes.size<r.before.plan.nodes.size){
-            Comparison(r.before.plan,r.after)
+            Comparison(r.before.plan,r.after,optimizing=stack.value.lastOrNull()?.substringBefore('|')=="optimize")
             r.keptTerms.forEach{YText(word("保留现有付款条款 · ","現在の支払条件を維持 · ")+it)}
             if(r.favorites.isNotEmpty())YText(word("移回旅行收藏，保留到访记录","お気に入りに戻し、訪問記録を保持します"))
             SheetDock{YButton(travelText(R.string.travel_apply_plan),{

@@ -83,6 +83,52 @@ class TravelPlanStorageTest {
             assertTrue(db.planDao().editions(b,a).isEmpty())
         }finally{db.close();folder.deleteRecursively()}
     }
+    @Test fun optimizationAndUndoSurviveReopening()=runBlocking<Unit>{
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val root=File(context.cacheDir,newKey()).apply{mkdirs()}
+        val path=File(root,"trip.db").path
+        val media=File(root,"media").apply{mkdirs()}
+        var db=openYohakuDatabase(context,path)
+        try{
+            val repo=LedgerRepository(db,Time(),media)
+            var r=TravelRepository(repo)
+            val b=repo.createBook("旅",Currency.JPY)
+            repo.setActivityMode(b,true)
+            val day="2027-02-10"
+            val zone="Asia/Tokyo"
+            val a=repo.saveActivity(b,"北海道",day,day,null)
+            assertTrue(r.commit(r.preview(b,a,TripAction.SAVE,TripSettings(zone))))
+            val me=r.details(b,a)!!.members.single().id
+            suspend fun state()=r.state(b,a)
+            val first=Stop(date=day,title="甲",time="09:00",mode="FLEX",minutes=20)
+            val last=Stop(date=day,title="乙",mode="FLEX",minutes=20)
+            val bus=Move(first.id,last.id,mode="LOCAL",departure=Stamp(day,"09:30",zone),arrival=Stamp(day,"09:36",zone),
+                transit=listOf(TransitPart("甲","乙",day,"A",emptyList(),false,"1","fixture")))
+            val manual=Move(first.id,last.id,mode="LOCAL",minutes=10)
+            fun price(m:Move,v:Long)=Cost(m.id,"甲 → 乙",Quote(TravelPrice(v,"JPY")).allocate(listOf(me),me))
+            val base=state().plan.replace(day,listOf(first,last)).withMove(bus).withMove(manual)
+                .price(price(bus,180),bus.id).price(price(manual,300),manual.id)
+            assertTrue(r.applyPlan(r.previewPlan(state(),base)))
+            val before=state()
+            val suggestion=before.plan.optimize(day,"ALL",0L,preferCost=true)
+            val review=r.previewPlan(before,suggestion.result)
+            assertEquals(before.plan,state().plan)
+            assertTrue(r.applyPlan(review))
+            db.close()
+            db=openYohakuDatabase(context,path)
+            r=TravelRepository(LedgerRepository(db,Time(),media))
+            val stored=state()
+            assertEquals(16,stored.plan.times(day).routeMinutes)
+            assertEquals(180L,stored.plan.total().total)
+            assertEquals(bus.transit,stored.plan.moves.single{it.active}.transit)
+            val undo=r.previewUndo(stored)
+            assertTrue(r.applyPlan(undo))
+            assertEquals(before.plan,state().plan)
+            assertFalse(r.applyPlan(review))
+            assertFalse(r.applyPlan(undo))
+        }finally{db.close();root.deleteRecursively()}
+    }
+
     @Test fun selectedOrderAndUndoSurviveBackup()=runBlocking<Unit>{
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val root=File(context.cacheDir,newKey()).apply{mkdirs()}

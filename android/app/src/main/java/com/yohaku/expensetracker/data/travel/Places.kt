@@ -47,6 +47,7 @@ suspend fun TravelRepository.saveCity(city:City):City=db.withTransaction {
 suspend fun TravelRepository.savePlace(b:String,old:Place?,fields:PlaceFields,preference:Preference,tags:Tags,
     city:City?=null,merchant:MerchantEntity?=null,branch:MerchantLocationEntity?=null,addTo:String?=null):Place=db.withTransaction {
     require(ledger.dao.book(b)!=null)
+    if(old!=null)places.requireRoot(b,old.id)
     if(old!=null)require(old.bookId==b&&places.get(b,old.id)==old){"地点资料已变更，请重新核对 / 場所の情報が変更されました"}
     fields.validate();preference.validate()
     if(city!=null){
@@ -57,9 +58,9 @@ suspend fun TravelRepository.savePlace(b:String,old:Place?,fields:PlaceFields,pr
     if(merchant!=null)require(merchant.bookId==b && ledger.dao.merchant(b,merchant.id)==merchant)
     val now=ledger.clock.millis()
     val p=old?.id?:uid()
-    val previous=old?.let{places.revisions(b,p).first().first()}
+    val previous=old?.let{places.pinned(b,listOf(it.currentRevisionId)).single()}
     val changed=previous?.fields!=fields
-    val revision=if(changed)PlaceRevision(b,placeId=p,seq=(previous?.seq?:0)+1,fields=fields,recordedAt=now)else previous!!
+    val revision=if(changed)PlaceRevision(b,placeId=p,seq=places.nextSeq(b,p),fields=fields,recordedAt=now)else previous
     val place=old?.copy(preference=preference,cityId=city?.id,currentRevisionId=revision.id,rev=old.rev+1,updatedAt=now)
         ?:Place(b,p,cityId=city?.id,preference=preference,currentRevisionId=revision.id,updatedAt=now)
     places.save(place)
@@ -95,6 +96,7 @@ suspend fun TravelRepository.savePlace(b:String,old:Place?,fields:PlaceFields,pr
 }
 
 suspend fun TravelRepository.linkMerchant(b:String,p:String,m:String,location:String?)=db.withTransaction {
+    places.requireRoot(b,p)
     require(ledger.dao.merchant(b,m)!=null && places.get(b,p)!=null)
     if(location!=null) {
         require(ledger.dao.merchantLocation(b,location)?.merchantId==m)
@@ -109,7 +111,7 @@ suspend fun TravelRepository.linkMerchant(b:String,p:String,m:String,location:St
 suspend fun TravelRepository.addFavorites(b:String,a:String,ids:List<String>)=db.withTransaction {
     val trip=editableTrip(b,a)
     val existing=places.favorites(b,a).first().map{it.placeId}.toSet()
-    val added=ids.toSet()-existing
+    val added=ids.map{places.canonical(b,it)}.toSet()-existing
     val personalTags=places.tags(b,"").first().groupBy{it.placeId}
     for(id in added) {
         val place=requireNotNull(places.get(b,id))
@@ -159,18 +161,19 @@ suspend fun TravelRepository.undoVisit(v:Visit)=db.withTransaction {
     places.remove(v);touch(t)
 }
 
-data class PlaceRemoval(val place:Place,val favorites:List<Favorite>,val history:List<Visit>,val links:List<PlaceMerchant>,val assets:List<Asset>,val versions:Int,val dependencies:List<PlanRef>) {
-    val archiveOnly get()=dependencies.isNotEmpty() || favorites.isNotEmpty() || history.isNotEmpty() || assets.any{it.activityId!=null}
+data class PlaceRemoval(val place:Place,val favorites:List<Favorite>,val history:List<Visit>,val links:List<PlaceMerchant>,val assets:List<Asset>,val versions:Int,val dependencies:List<PlanRef>,val aliasHeld:Boolean=false) {
+    val archiveOnly get()=aliasHeld || dependencies.isNotEmpty() || favorites.isNotEmpty() || history.isNotEmpty() || assets.any{it.activityId!=null}
 }
 suspend fun TravelRepository.removal(p:Place)=db.withTransaction {
     val (b,id)=p
     require(places.get(b,id)==p)
-    PlaceRemoval(p,places.holders(b,id),places.visits(b,id).first(),places.links(b,id),places.placeAssets(b,id),places.revisions(b,id).first().size,plans.places(b,id))
+    PlaceRemoval(p,places.holders(b,id),places.visits(b,id).first(),places.links(b,id),places.placeAssets(b,id),places.revisions(b,id).first().size,plans.places(b,id),places.hasAlias(b,id))
 }
 suspend fun TravelRepository.remove(review:PlaceRemoval) {
     ledger.mediaWrites.withLock {
         db.withTransaction {
             val p=review.place
+            places.requireRoot(p.bookId,p.id)
             require(removal(p)==review){"地点引用已变更 / 場所の参照が変更されました"}
             if(review.archiveOnly)places.save(p.copy(state="ARCHIVED",rev=p.rev+1,updatedAt=ledger.clock.millis()))
             else {
@@ -182,6 +185,7 @@ suspend fun TravelRepository.remove(review:PlaceRemoval) {
     if(!review.archiveOnly)ledger.collectUnusedMedia()
 }
 suspend fun TravelRepository.unarchive(place:Place)=db.withTransaction {
+    places.requireRoot(place.bookId,place.id)
     require(places.get(place.bookId,place.id)==place)
     places.save(place.copy(state="SAVED",rev=place.rev+1,updatedAt=ledger.clock.millis()))
 }
@@ -223,6 +227,7 @@ suspend fun TravelRepository.organize(b:String,trip:Trip?,items:List<Place>,labe
     val now=ledger.clock.millis()
     for(item in items) {
         val p=item.id
+        places.requireRoot(b,p)
         require(places.get(b,p)==item){"地点已变更 / 場所が変更されました"}
         val favorite=favorites?.getValue(p)
         if(remove && favorite!=null)places.remove(favorite)

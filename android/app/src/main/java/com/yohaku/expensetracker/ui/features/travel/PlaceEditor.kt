@@ -84,8 +84,7 @@ internal fun PlanUi.suggestedCity()=if(day.city==null)cities.singleOrNull() else
             }
         }
         YToggle(word("喜欢","お気に入り"),liked,{liked=it})
-        TravelChoice(word("想去程度","行きたい度"),priority.toString(),listOf("0" to word("未定","未定"),"1" to word("有空再去","時間があれば"),
-            "2" to word("优先","優先"),"3" to word("必去","必ず行く"))){priority=it.toInt()}
+        TravelChoice(word("想去程度","行きたい度"),priority.toString(),(0..3).map{it.toString() to placePriority(it)}){priority=it.toInt()}
         YField(word("标签","タグ"),tags,{tags=it},placeholder=word("逗号分隔","カンマ区切り"),inputTag="place-tags")
         YField(word("分组","グループ"),groups,{groups=it},placeholder=word("逗号分隔","カンマ区切り"))
         YDisclosure(word("停留、估价和预约","滞在・見積もり・予約"),supplement,{supplement=!supplement},summary=pref.estimate?.display().orEmpty(),toggleTag="place-estimate") {
@@ -116,7 +115,7 @@ internal fun PlanUi.suggestedCity()=if(day.city==null)cities.singleOrNull() else
     }
 }
 
-@Composable internal fun VisitEditor(vm:AppViewModel,p:Place,t:Trip,versions:List<PlaceRevision>,close:()->Unit) {
+@Composable internal fun VisitEditor(vm:AppViewModel,p:Place,t:Trip,versions:List<PlaceRevision>,close:()->Unit,initialRevision:String=p.currentRevisionId) {
     val day=LocalTravelDay.current
     val cities by remember(p.bookId){vm.travel.dao.cities(p.bookId)}.collectAsStateWithLifecycle(emptyList())
     var selected by rememberSaveable{mutableStateOf<String?>(null)}
@@ -127,7 +126,7 @@ internal fun PlanUi.suggestedCity()=if(day.city==null)cities.singleOrNull() else
     val date=chosen?:day?:today.coerceIn(t.reviewedStart,t.reviewedEnd)
     val outside=date !in t.reviewedStart..t.reviewedEnd
     var confirmed by rememberSaveable(date,city?.id,t.reviewedStart,t.reviewedEnd){mutableStateOf(false)}
-    var version by rememberSaveable{mutableStateOf(p.currentRevisionId)}
+    var version by rememberSaveable{mutableStateOf(initialRevision)}
     GuardFormChanges(chosen,selected,version)
     var note by rememberSaveable{mutableStateOf("")}
     GuardFormChanges(note)
@@ -144,4 +143,11 @@ internal fun PlanUi.suggestedCity()=if(day.city==null)cities.singleOrNull() else
         YButton(word("确认到访","訪問を確定"),{vm.execute(close){vm.travel.visit(p,t.activityId,versions.first{it.id==version},date,note,city,confirmed)}},
             Modifier.testTag("visit-confirm"),primary=true,enabled=date<=today&&(!outside||confirmed)&&versions.any{it.id==version}&&(p.cityId==null||city!=null))
     }
+}
+
+@Composable internal fun placePriority(value:Int)=when(value){
+    1->word("有空再去","時間があれば")
+    2->word("优先","優先")
+    3->word("必去","必ず行く")
+    else->word("未定","未定")
 }

@@ -48,6 +48,15 @@ internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant
         YLink(travelText(R.string.travel_show)+" · "+ticket.name,{show("ticket",ticket.id)},Modifier.testTag("show-"+ticket.id))
     }
 }
+@Composable internal fun PlanUi.passSavingText(ticket:Ticket,future:Boolean=false):String{
+    val saving=s.passSaving(p,ticket,state.accounts,future)
+    return when{
+        saving!=null->saving.display()
+        p.saving(ticket,future)==null->word("缺价格","価格未確認")
+        else->word("待核","要確認")
+    }
+}
+
 @Composable internal fun PlanUi.Wallet(){
     var pass by rememberSaveable{mutableStateOf(false)}
     val list=p.tickets.filter{!pass || it.type in setOf("IC","PASS")}.sortedWith(compareBy<Ticket>{ticketState(it)!="VALID"}
@@ -58,6 +67,7 @@ internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant
     }){
         FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
             YLink(travelText(R.string.travel_check_offline),{show("offline")},Modifier.testTag("offline-check"))
+            CloudStart(vm,t,t.target().copy(kind="TICKET"),"cloud-wallet")
             YToggleChip("Pass · IC",pass,{pass=!pass},Modifier.testTag("wallet-pass"))
         }
         if(list.isEmpty())TripArt("EMPTY",Modifier.fillMaxWidth().height(160.dp))
@@ -104,8 +114,8 @@ internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant
                     YText(listOf(ticket.region,ticket.coverage).filter{it.isNotBlank()}.joinToString(" · "))
                     if(ticket.state=="VALID" && p.rides(ticket).size!=ticket.uses.size)
                         YText(word("有乘次不在有效期或适用范围内","有効期間・対象外の乗車あり"),color=LocalYohaku.current.warm)
-                    YText(word("实际节省 ","実際の節約 ")+(s.passSaving(p,ticket,state.accounts,false)?.display()?:word("缺价格","価格未確認")))
-                    YText(word("全期预计 ","全期間の見込み ")+(s.passSaving(p,ticket,state.accounts,true)?.display()?:word("缺价格","価格未確認")))
+                    YText(word("实际节省 ","実際の節約 ")+passSavingText(ticket,false))
+                    YText(word("全期预计 ","全期間の見込み ")+passSavingText(ticket,true))
                 }
                 (p.costs.find{it.target==ticket.id}?:p.costs.find{it.target==ticket.order})?.let{ProjectRow(it)}
                 p.effective().filter{it.target.startsWith("supplement:")&&ticket.id in it.related}.forEach{ProjectRow(it)}

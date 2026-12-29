@@ -119,9 +119,16 @@ class BackupArchiveTest {
             val failure=assertThrows(java.io.IOException::class.java){RestoreFiles.replace(full,stage)}
             assertEquals("ENOSPC",failure.message)
             assertOriginals()
+            // A file blocks directory creation. java.io.File.mkdirs() really returns false.
+            val blocked=layout.copy(attachments=File(shared,"attachments"))
+            File(stage,"ready/yohaku.db").writeText("new database")
+            val mkdir=assertThrows(java.io.IOException::class.java){RestoreFiles.replace(blocked,stage)}
+            assertEquals(RestoreFailure.FILE.name,RestoreFailure.result(mkdir).lineSequence().first())
+            assertOriginals()
             // Missing prepared preferences fails after the database and attachments were replaced.
             File(stage,"ready/yohaku.db").writeText("new database")
-            try{RestoreFiles.replace(layout,stage);fail("Expected failure")}catch(_:IllegalStateException){}
+            val rename=assertThrows(java.io.IOException::class.java){RestoreFiles.replace(layout,stage)}
+            assertEquals(RestoreFailure.FILE.name,RestoreFailure.result(rename).lineSequence().first())
             assertOriginals()
             // Simulate process death halfway through rollback: DB already moved back, prefs still old/.
             val old=File(layout.journal,"old").apply{mkdirs()}

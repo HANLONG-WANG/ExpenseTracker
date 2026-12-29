@@ -106,14 +106,14 @@ private fun Stop.matches(targets:Collection<String>)=id in targets || order in t
 
 /** A payment keeps its original use dates when a stop moves. A stay also covers its
  * checkout stop, which has no night of its own. Only confirmed visits are candidates. */
-internal fun Itinerary.visitsWithoutSpend(points:List<CostPoint>,placeId:(CostPoint)->String?):List<Stop> {
+internal fun Itinerary.visitsWithoutSpend(points:List<CostPoint>,aliases:Map<String,String> = emptyMap(),placeId:(CostPoint)->String?):List<Stop> {
     if(facts.isEmpty())return emptyList()
     val confirmed=facts.map{it.node}.toSet()
     val actual=points.filter{it.kind=="ACTUAL"}
-    val spentDays=actual.mapNotNull{v->placeId(v)?.let{it to v.date}}.toSet()
+    val spentDays=actual.mapNotNull{v->placeId(v)?.let{(aliases[it]?:it) to v.date}}.toSet()
     val paid=actual.mapNotNull{it.costId}.toSet()
     val targets=costs.filter{it.id in paid}.flatMap{it.targets()}.toSet()
-    return nodes.filter{n->n.id in confirmed && n.place!=null && !n.matches(targets) && (n.place to n.date) !in spentDays}
+    return nodes.filter{n->n.id in confirmed && n.place!=null && !n.matches(targets) && ((aliases[n.place]?:n.place) to n.date) !in spentDays}
 }
 
 /** City-only edits do not change a revision ID. Prefer the paid project's recorded
@@ -311,7 +311,10 @@ private fun BookSnapshot.paymentLocation(row:CostPoint,data:TripAccounts):CostPo
     val branches=merchantLocations.filter{it.merchantId==merchant}
     val confirmed=placeMerchants.singleOrNull{link->
         link.merchantId==merchant && link.locationId!=null &&
-            (if(pinned!=null)link.placeId==pinned.placeId else branches.size==1)
+            // A merged identity can confirm a merchant, not which of its branches
+            // was used on an old receipt. Do not substitute a different branch.
+            (if(pinned==null)branches.size==1 else link.placeId==placeRoot(pinned.placeId) &&
+                (pinned.placeId==link.placeId || branches.size==1))
     }
     val branch=branches.singleOrNull{it.id==confirmed?.locationId}
     if(branch?.latitude!=null && branch.longitude!=null)
@@ -422,10 +425,13 @@ fun BookSnapshot.orderBalance(a:String,c:Cost,data:TripAccounts,fee:Long=0):Orde
 fun BookSnapshot.passSaving(plan:Itinerary,ticket:Ticket,data:TripAccounts,future:Boolean):TravelPriceDelta? {
     val cost=plan.costs.find{it.target==ticket.id}?:return null
     val price=cost.amount?:return null
+    // Keep recorded rides in the ledger even if a later edit contradicts the pass period.
+    val used=ticket.uses.filter{it.usedAt!=null}.map{it.segment}.toSet()
+    if(plan.orders.any{o->o.segments.any{it.id in used&&!ticket.inPeriod(it)}})return null
     val a=data.payments.firstOrNull()?.activityId?:return plan.saving(ticket,future)
     if(data.links.none{it.costId==cost.id&&data.active(it)})return plan.saving(ticket,future)
     val balance=orderBalance(a,cost,data)
-    if(balance.uncertain)return null
+    if(balance.uncertain || balance.pending>0)return null
     val pending=cost.quote.portions.sumOf{part->
         val cover=data.coverage(part,cost.cancelled)
         if(future)cover.remaining?:0L else 0L

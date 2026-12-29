@@ -147,7 +147,9 @@
                         {
                             "type": "null"
                         }
-                    ]
+                    ],
+                    "description": "Use the exact version string of a disclosed place, or a preceding place.save output. Never send a place ID.",
+                    "x-travel-version": "trip.fields[].version"
                 },
                 "reference": {
                     "type": "string"
@@ -726,7 +728,9 @@
                         {
                             "type": "null"
                         }
-                    ]
+                    ],
+                    "description": "Use the exact version string of a disclosed place, or a preceding place.save output. Never send a place ID.",
+                    "x-travel-version": "trip.fields[].version"
                 },
                 "time": {
                     "anyOf": [

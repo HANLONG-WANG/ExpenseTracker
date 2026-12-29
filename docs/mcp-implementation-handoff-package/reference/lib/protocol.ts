@@ -277,6 +277,7 @@ export function travelCanonical(x:any):string{
  if(typeof x==='number'&&(!Number.isFinite(x)||Number.isInteger(x)&&!Number.isSafeInteger(x)))throw Error('超出精确整数范围');
  return JSON.stringify(x);
 }
+type TravelPlaceRef=string|{ref:string;output:'place'}|null;
 export function travelResultReview(data:any,ctx:any,seal:any,catalog:any,sources:any[]){
  const errors=schemaErrors(travelResultSchema,data);
  const fail=(v:boolean,m:string)=>{if(!v)errors.push(m);};
@@ -284,7 +285,7 @@ export function travelResultReview(data:any,ctx:any,seal:any,catalog:any,sources
  fail(data.format==='yohaku.travel-result'&&data.version===1&&data.mode===ctx.mode&&data.book_id===ctx.book_id&&data.catalog_digest===ctx.catalogDigest&&data.context_digest===ctx.contextDigest&&data.tripUuid===(ctx.trip?.tripUuid??null)&&data.baseRootHash===(ctx.baseRootHash??null),'任务授权或摘要不符');
  for(const k of ['submissionId','taskId','inputRevision','inputSetHash'])fail(data[k]===seal[k],'封存输入不符 '+k);
  fail(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(data.plan_id),'无效的 plan_id');
- const credits=new Set(sources.filter(s=>s.purpose==='PLACE_ATTRIBUTION').map(s=>s.sourceUid));
+ const credits=new Set(sources.filter(s=>s.purpose==='PLACE_ATTRIBUTION'||s.purpose==='PLACE_SELECTION').map(s=>s.sourceUid));
  const evidence=new Set();
  for(const e of data.evidence){
   const source=sources.find(s=>s.sourceUid===e.sourceUid&&s.sha256===e.sha256);
@@ -299,7 +300,16 @@ export function travelResultReview(data:any,ctx:any,seal:any,catalog:any,sources
   fail(data.artifacts.length===0&&p?.steps.length<=500&&(data.mode==='ANSWER')===(p?.steps.length===0),'步骤或结果类型不符');
   for(const s of p?.steps??[]){
    fail(!credits.has(s.input?.sourceUid),'地点署名不能用作凭证');
+   const key=s.input?.uid;
+   if(key!=null&&['node.save','node.move','node.unplace'].includes(s.command))
+    fail(ctx.trip?.nodes.some((n:any)=>n.uid===key&&!n.locked),'未授权修改该站点');
+   if(s.command==='booking.attach')
+    fail(ctx.trip?.orders?.some((o:any)=>o.uid===s.input?.order),'未授权使用该订单');
    const capability=catalog.commands.find((c:any)=>c.name===s.command);
+   const version:TravelPlaceRef|undefined=s.input?.place;
+   if(['node.save','booking.save'].includes(s.command)&&typeof version==='string')
+    fail(ctx.mode==='PLAN'&&capability?.inputSchema?.properties?.place?.['x-travel-version']==='trip.fields[].version'&&
+     version.trim()&&ctx.trip?.fields?.some((field:any)=>field.version===version),'地点版本未获本次授权');
    fail(capability&&ctx.allowedActions.includes(s.command)&&s.command_version===1&&!s.evidence,'未授权的命令');
    fail(!prior.has(s.id)&&/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(s.id)&&(s.depends_on??[]).every((id:string)=>prior.has(id)),'无效步骤或依赖');
    if(capability)errors.push(...schemaErrors(capability.inputSchema,s.input,s.id,{ $defs:{stepReference:{type:'object',required:['ref','output']}}},prior));

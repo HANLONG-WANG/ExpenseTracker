@@ -6,25 +6,26 @@ export async function travelContract({test,svc,protocol,sha,objects,tool,value,a
  assert.equal(profile.noCharge,false);
  const base='../fixtures/travel/';
  const get=(folder,name)=>readFileSync(name.endsWith('.md')?'lib/formats/'+name:base+folder+'/'+name);
- async function setup(folder){
-  const request=JSON.parse(get(folder,'request.json'));
-  const ctx=JSON.parse(get(folder,'yohaku-travel-context-v1.json'));
+ async function setup(folder,root=null){
+  const load=name=>root?readFileSync(root+'/'+folder+'/'+name):get(folder,name);
+  const request=JSON.parse(load('request.json'));
+  const ctx=JSON.parse(load('yohaku-travel-context-v1.json'));
   const owner='fixture-travel';
   const call=async(path,body,headers={})=>{
    const res=await api[body?"POST":"GET"](new Request('https://desk.example/api/v1/'+path,{method:body?'POST':'GET',
     headers:{'oai-authenticated-user-id':owner,...headers},body:body instanceof Uint8Array?body:body?JSON.stringify(body):undefined,duplex:'half'}));
    const data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;
   };
-  const t=await call('tasks',request,{'Idempotency-Key':folder});
+  const t=await call('tasks',request,{'Idempotency-Key':root?'scope-'+folder:folder});
   const url='tasks/'+t.id;
   const upload=async(name,bytes,mime)=>{
    const headers={'content-length':String(bytes.length),'content-type':mime,'x-content-sha256':await sha(bytes)};
    return call(url+'/files?name='+encodeURIComponent(name),bytes,headers);
   };
-  const files=readdirSync(base+folder).filter(f=>f!=='request.json').concat('yohaku-command-protocol-v1.md');
+  const files=root?readdirSync(root+'/'+folder).filter(f=>f!=='request.json'):readdirSync(base+folder).filter(f=>f!=='request.json').concat('yohaku-command-protocol-v1.md');
   for(const name of files){
    const mime=ctx.sources.find(s=>s.name===name)?.mime??(name.endsWith('.md')?'text/markdown':'application/json');
-   const bytes=get(folder,name);
+   const bytes=load(name);
    await upload(name,bytes,mime);
    if(name==='yohaku-command-protocol-v1.md')assert((await upload(name,bytes,mime)).duplicate);
   }
@@ -41,11 +42,66 @@ export async function travelContract({test,svc,protocol,sha,objects,tool,value,a
   const {inputSetHash,...rest}=seal;
   assert.equal(inputSetHash,await sha(Buffer.from(protocol.travelCanonical(rest))));
   await call(url+'/status',{status:'analyzing'});
-  const answer={format:'yohaku.travel-result',version:1,mode:ctx.mode,submissionId:seal.submissionId,taskId:t.id,inputRevision:seal.inputRevision,inputSetHash,book_id:ctx.book_id,tripUuid:ctx.trip.tripUuid,baseRootHash:ctx.baseRootHash,catalog_digest:ctx.catalogDigest,context_digest:ctx.contextDigest,plan_id:crypto.randomUUID(),summary:'運河',questions:[],issues:[],evidence:[],objects:[],artifacts:[],plan:null};
+  const answer={format:'yohaku.travel-result',version:1,mode:ctx.mode,submissionId:seal.submissionId,taskId:t.id,inputRevision:seal.inputRevision,inputSetHash,book_id:ctx.book_id,tripUuid:ctx.trip?.tripUuid??null,baseRootHash:ctx.baseRootHash,catalog_digest:ctx.catalogDigest,context_digest:ctx.contextDigest,plan_id:crypto.randomUUID(),summary:'運河',questions:[],issues:[],evidence:[],objects:[],artifacts:[],plan:null};
   return {owner,ctx,answer,call,url,upload,manifest,seal,task:()=>svc.task(owner,t.id)};
  }
  try{
   profile.noCharge=true;
+  await test('Selected Android inputs sealed without additional writable nodes or orders',async()=>{
+   const scopes=process.env.TRAVEL_SCOPE_INPUT?['day','pair','order','saved','answer','library','google','package','historical']:['library'];
+   for(const folder of scopes){
+    const {ctx,seal,answer,call,url}=await setup(folder,process.env.TRAVEL_SCOPE_INPUT);
+    assert.equal(seal.submissionId,ctx.submissionId);
+    if(folder==='library'){
+     assert.equal(ctx.trip,null);
+     assert.equal(ctx.sources[0].purpose,'PLACE_SELECTION');
+     assert.deepEqual(ctx.allowedActions,['place.save']);
+     const source=ctx.sources[0],file=seal.files.find(f=>f.name===source.name);
+     const evidence=[{evidenceId:'a',sourceUid:source.sourceUid,fileId:file.fileId,sha256:file.sha256,locator:'line 1',origin:'SOURCE'}];
+     const plan={format:'yohaku.command-plan',version:1,plan_id:answer.plan_id,book_id:answer.book_id,catalog_digest:ctx.catalogDigest,
+      context_digest:ctx.contextDigest,message:'確認',questions:[],steps:[{id:'p',command:'place.save',command_version:1,input:{name:'店'},depends_on:[]}]};
+     const result=await call(url+'/results',{content:JSON.stringify({...answer,plan,evidence}),summary:'確認',inputRevision:seal.inputRevision});
+     assert(result.results[0].validation.errors.includes('证据不在本次授权的输入内'));
+     continue;
+    }
+    assert.equal(ctx.trip.nodes.length,({day:3,pair:2,package:2})[folder]??0);
+    assert.equal(ctx.trip.orders.length,folder==='order'?1:0);
+    if(folder==='saved')assert.deepEqual(ctx.allowedActions,['place.save']);
+    if(folder==='answer'||folder==='historical'){assert.deepEqual(ctx.allowedActions,[]);assert.equal(ctx.trip.fields[0].value,'雪灯工房');}
+    if(folder==='google')assert(ctx.trip.fields[0].attribution.includes('Fixture'));
+   }
+  });
+  await test('Schedule two disclosed versions and reserve one without granting other places or existing stops',async()=>{
+   const {ctx,seal,answer,owner,call,url}=await setup('reference');
+   assert.deepEqual(ctx.trip.nodes,[]);
+   assert.deepEqual(ctx.trip.days,['2030-02-10']);
+   const names=ctx.trip.fields.filter(field=>field.path==='name');
+   assert.equal(names.length,2);
+   const [cafe,shop]=names;
+   const date=ctx.trip.days[0];
+   const save=(id,command,input)=>({id,command,command_version:1,input,depends_on:[]});
+   const steps=[save('snow','node.save',{title:shop.value,place:shop.version,date,time:'10:00',minutes:40}),
+    save('coffee','node.save',{title:cafe.value,place:cafe.version,date,time:'11:00',minutes:40}),
+    save('meal','booking.save',{title:'昼食',type:'MEAL',place:cafe.version,start:{date,time:'12:00',zone:ctx.trip.zone}})];
+   const plan={format:'yohaku.command-plan',version:1,plan_id:answer.plan_id,book_id:answer.book_id,catalog_digest:ctx.catalogDigest,
+    context_digest:ctx.contextDigest,message:'小樽',questions:[],steps};
+   const send=rows=>call(url+'/results',{content:JSON.stringify({...answer,summary:'小樽',plan:{...plan,steps:rows}}),summary:'小樽',inputRevision:seal.inputRevision});
+   for(const s of [steps[0],steps[2]]){
+    const denied=await send([{...s,input:{...s.input,place:crypto.randomUUID()}}]);
+    assert(denied.results[0].validation.errors.includes('地点版本未获本次授权'));
+   }
+   const fresh=await send([save('new','place.save',{name:'新店'}),{...steps[0],depends_on:['new'],input:{...steps[0].input,place:{ref:'new',output:'place'}}}]);
+   assert.deepEqual(fresh.results[0].validation.errors,[]);
+   const row=(await send(steps)).results[0];
+   assert.deepEqual(row.validation.errors,[]);
+   await call(url+'/results/'+row.id+'/publish',{});
+   const bytes=new Uint8Array(await (await svc.download(owner,row.fileId)).arrayBuffer());
+   assert.deepEqual(JSON.parse(new TextDecoder().decode(bytes)).plan.steps,steps);
+   if(process.env.TRAVEL_TEST_OUTPUT){
+    writeFileSync(process.env.TRAVEL_TEST_OUTPUT+'/reference-answer.json',bytes);
+    writeFileSync(process.env.TRAVEL_TEST_OUTPUT+'/reference-seal.json',JSON.stringify(seal));
+   }
+  });
   await test('Android travel-v1 PLAN, exact seal, supplements retire old inputs, isolated HTTP and MCP',async()=>{
    const {owner,ctx,answer,call,url,upload,manifest,task}=await setup('plan');
    assert.equal(ctx.trip.nodes.length,1);assert(!JSON.stringify(ctx).includes('函館山'));assert(!JSON.stringify(ctx).includes('PRIVATE'));
@@ -53,6 +109,8 @@ export async function travelContract({test,svc,protocol,sha,objects,tool,value,a
    const plan={format:'yohaku.command-plan',version:1,plan_id:answer.plan_id,book_id:answer.book_id,catalog_digest:ctx.catalogDigest,context_digest:ctx.contextDigest,message:'訂正',questions:[],steps:[{id:'n1',command:'node.save',command_version:1,input:{uid:ctx.trip.nodes[0].uid,title:ctx.trip.nodes[0].title,time:'11:30',date:ctx.trip.days[0],minutes:60},depends_on:[]}]};
    const send=body=>call(url+'/results',{content:JSON.stringify(body),summary:'試験',inputRevision:answer.inputRevision});
    assert((await send({...answer,plan,inputSetHash:'bad'})).results[0].validation.errors.length);
+   const other={...plan.steps[0],input:{...plan.steps[0].input,uid:'not-in-selection'}};
+   assert((await send({...answer,plan:{...plan,steps:[other]}})).results[0].validation.errors.includes('未授权修改该站点'));
    const draft=await send({...answer,plan}),r=draft.results[0];assert.deepEqual(r.validation.errors,[]);
    await call(url+'/results/'+r.id+'/publish',{});
    await call(url+'/ack',{resultId:r.id,status:'imported'});await call(url+'/ack',{resultId:r.id,status:'imported'});
@@ -76,7 +134,9 @@ export async function travelContract({test,svc,protocol,sha,objects,tool,value,a
    const evidence=[{evidenceId:'a',sourceUid:credit.sourceUid,fileId:file.fileId,sha256:file.sha256,locator:'line 1',origin:'SOURCE'}];
    assert((await attempt({...response,evidence})).includes('证据不在本次授权的输入内'));
    const steps=[{...plan.steps[0],command:'booking.attach',input:{sourceUid:credit.sourceUid}}];
-   assert((await attempt({...response,plan:{...plan,steps}})).includes('地点署名不能用作凭证'));
+   const errors=await attempt({...response,plan:{...plan,steps}});
+   assert(errors.includes('地点署名不能用作凭证'));
+   assert(errors.includes('未授权使用该订单'));
    await assert.rejects(svc.publishResult(owner,await task(),r.id));
   });
   await test('Android ZIP → MCP patch → immutable attachments, retry, integrity and independent ZIP',async()=>{

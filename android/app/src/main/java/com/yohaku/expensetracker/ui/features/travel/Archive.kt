@@ -57,7 +57,7 @@ import kotlin.math.roundToInt
 @Composable internal fun PlanUi.Review(){
     val history by remember(t.bookId){vm.travel.dao.history(t.bookId)}.collectAsStateWithLifecycle(emptyList())
     val visits=history.filter{it.activityId==t.activityId}
-    val ids=visits.map{it.placeId}.toSet()
+    val ids=visits.map{aliases[it.placeId]?:it.placeId}.toSet()
     val allCities by remember(t.bookId){vm.travel.dao.cities(t.bookId)}.collectAsStateWithLifecycle(emptyList())
     val photos=assets.filter{it.activityId==t.activityId&&it.kind in setOf("PHOTO","COVER")&&it.mime.startsWith("image/")}
     TravelPage(word("旅行回顾","旅の振り返り"),close){
@@ -86,13 +86,18 @@ import kotlin.math.roundToInt
         YListRow(word("原计划与到访","出発時の予定と訪問"),Modifier.testTag("review-compare"),onClick={show("compare")})
         YListRow(word("费用回顾","費用の振り返り"),Modifier.testTag("review-report"),value=cash(totals().spent),onClick={show("report")})
         for(liked in listOf(true,false)){
-            val places=library.filter{item->
+            val places=library.filter{it.place.id !in aliases}.filter{item->
                 val fav=favorites.find{it.placeId==item.place.id}
                 if(liked)item.place.id in ids && (fav?.preference?:item.place.preference).liked else fav!=null&&item.place.id !in ids
             }
             TravelSection(if(liked)"01" else "02",if(liked)word("喜欢的地点","好きな場所")else word("没去成的收藏","行けなかったお気に入り"))
             if(places.isEmpty())YText("—")
-            places.forEach{item->YListRow(item.fields.name,onClick={show("place",item.place.id)})}
+            places.forEach{item->
+                val visit=visits.filter{(aliases[it.placeId]?:it.placeId)==item.place.id}.maxWithOrNull(compareBy<Visit>{it.date}.thenBy{it.confirmedAt})
+                val label=if(visit==null)item.fields.name else pinned.find{it.id==visit.revisionId}?.fields?.name?:return@forEach
+                YListRow(label,Modifier.testTag("review-place-"+item.place.id),
+                    onClick={show("place",visit?.let{it.placeId+"/"+it.revisionId}?:item.place.id)})
+            }
         }
         YListRow(word("旅行照片","旅の写真"),Modifier.testTag("review-photos"),value=photos.size.toString(),onClick={show("album")})
         Row(Modifier.horizontalScroll(rememberScrollState())){photos.take(5).forEach{photo->Photo(vm,photo){show("photo",photo.id)}}}
@@ -104,6 +109,10 @@ import kotlin.math.roundToInt
     val baseline by produceState<Itinerary?>(null,t){value=t.baselineId?.let{vm.travel.version(t,it)}}
     val actual=p.facts.associateBy{it.node}
     val history by remember(t.bookId){vm.travel.dao.history(t.bookId)}.collectAsStateWithLifecycle(emptyList())
+    val revisions by produceState<Map<String,PlaceRevision>>(emptyMap(),history,t.tripUuid){
+        val ids=history.filter{it.activityId==t.activityId}.map{it.revisionId}.distinct()
+        value=ids.chunked(500).flatMap{vm.travel.places.pinned(t.bookId,it)}.associateBy{it.id}
+    }
     TravelPage(word("原计划与到访","出発時の予定と訪問"),close){
         Baseline()
         val original=baseline
@@ -128,7 +137,10 @@ import kotlin.math.roundToInt
                         if(n.place!=null)show("place",n.place+"/"+n.revision)else if(live!=null && p.days.any{it.date==live.date}){select(live.date);show("node",live.id)}
                     })
                 }
-                visits.filter{v->actual.values.none{it.visit==v.id}}.forEach{v->YListRow(place(v.placeId)?.fields?.name.orEmpty(),note=word("临时到访","訪問"),onClick={show("place",v.placeId+"/"+v.revisionId)})}
+                visits.filter{v->actual.values.none{(it.visit?:it.node)==v.id}}.forEach{v->
+                    revisions[v.revisionId]?.let{old->YListRow(old.fields.name,Modifier.testTag("review-visit-"+v.id),
+                        note=word("临时到访","訪問"),onClick={show("place",v.placeId+"/"+v.revisionId)})}
+                }
                 if(p.days.any{it.date==d})YLink(word("当天行程","この日の旅程"),{clear();select(d);tab("plan")})
             }
         }
@@ -172,8 +184,7 @@ import kotlin.math.roundToInt
         YLink(word("流水与退款","明細と返金"),{show("cash")})
         YLink(word("消费地图","支出マップ"),{show("map-cost")})
         p.tickets.filter{it.type=="PASS"}.forEach{ticket->
-            val saving=ticket.saving(p.costs.find{it.target==ticket.id}?.amount,false)
-            YListRow(ticket.name,value=saving?.display()?:"—",onClick={show("ticket",ticket.id)})
+            YListRow(ticket.name,value=passSavingText(ticket),note=word("实际节省","実際の節約"),onClick={show("ticket",ticket.id)})
         }
     }
 }

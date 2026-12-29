@@ -26,6 +26,17 @@ import kotlinx.serialization.json.*
     val people:Int=1,val budgetMinor:Long?=null,val basis:String="GROUP",val cities:List<DestinationInfo> = emptyList())
 @Serializable data class SuggestLocation(val name:String,val address:String="",val group:String="",val category:String="")
 @Serializable data class SuggestDay(val date:String,val title:String,val start:String?=null,val zone:String?=null,val dayNumber:Int?=null)
+/** Strict wire union shared by node.save and booking.save. A version is not a local place ID. */
+internal sealed interface TravelPlaceRef {
+    data class Submitted(val version:String):TravelPlaceRef
+    data class Created(val step:CommandRef):TravelPlaceRef
+}
+internal fun JsonElement?.travelPlaceRef():TravelPlaceRef?=when(this){
+    null,JsonNull->null
+    is JsonPrimitive->{require(isString&&content.isNotBlank());TravelPlaceRef.Submitted(content)}
+    else->TravelPlaceRef.Created(commandJson.decodeFromJsonElement<CommandRef>(this).also{require(it.output=="place")})
+}
+
 @Serializable data class SuggestStop(val title:String,val date:String,val time:String?=null,val minutes:Int?=null,
     val uid:String?=null,val place:JsonElement?=null,val zone:String?=null,val fixed:Boolean=false,val dayNumber:Int?=null)
 @Serializable data class SuggestOrder(val title:String,val type:String,val start:Stamp,val end:Stamp?=null,
@@ -91,8 +102,21 @@ private val allTravel by lazy{
         travelCapability("ticket.save","ticket",SuggestTicket("乗車券",JsonPrimitive("b1")),"Candidate proof, never an activated ticket.",order)
     )
 }
-class TravelRegistry(val names:List<String>){
-    val commands=allTravel.filter{it.name in names}
+// Retain the exact v1 catalogue for already sealed jobs. An old string-shaped
+// slot was never permission to use an existing place.
+private val versionedTravel by lazy {
+    val reference=nullableSchema(referenceSchema("place"))
+    val slot=JsonObject(reference+buildJsonObject{
+        put("x-travel-version","trip.fields[].version")
+        put("description","Use the exact version string of a disclosed place, or a preceding place.save output. Never send a place ID.")
+    })
+    allTravel.map{cap->if(cap.name !in setOf("node.save","booking.save"))cap else cap.copy(
+        description=cap.description+" For a selected place set place to its trip.fields[].version string. This links the version without creating or editing a place.",
+        inputSchema=patchSchema(cap.inputSchema,mapOf("place" to slot)))}
+}
+
+class TravelRegistry(val names:List<String>,private val versioned:Boolean=true){
+    val commands=(if(versioned)versionedTravel else allTravel).filter{it.name in names}
     init{require(commands.size==names.size)}
     private val body=buildJsonObject{
         put("format","yohaku.capabilities");put("version",1);put("profile",TRAVEL_PROFILE)
@@ -115,7 +139,23 @@ class TravelRegistry(val names:List<String>){
             prior[step.id]=cap.outputs
         }
     }
+    internal fun placeVersions(steps:List<CommandStep>,ctx:TravelContext):Set<String>{
+        val requested=steps.mapNotNull{step->
+            if(step.command=="node.save"||step.command=="booking.save")
+                (step.input["place"].travelPlaceRef() as? TravelPlaceRef.Submitted)?.version else null
+        }.toSet()
+        if(requested.isEmpty())return requested
+        val permitted=ctx.trip?.fields.orEmpty().mapTo(mutableSetOf()){it.version}
+        require(versioned&&ctx.mode=="PLAN"&&requested.all{it.isNotBlank()&&it in permitted}){
+            "地点版本未获本次授权，请重新选择 / この依頼で許可した場所の版を選び直してください"}
+        return requested
+    }
     companion object{
+        internal fun forSubmission(ctx:TravelContext):TravelRegistry{
+            val current=TravelRegistry(ctx.allowedActions)
+            if(current.catalogDigest==ctx.catalogDigest)return current
+            return TravelRegistry(ctx.allowedActions,false).also{require(it.catalogDigest==ctx.catalogDigest)}
+        }
         val all get()=allTravel.map{it.name}
         val individual=setOf("trip.setEnabled","trip.reschedule","trip.settings","member.save","visit.set","checkItem.complete","version.save",
             "alternative.save","version.restore","alternative.apply","payment.link","payment.unlink","refund.allocate","companion.save","fund.link")

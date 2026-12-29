@@ -114,8 +114,12 @@ internal class TravelServices(private val http:Transport,private val language:St
             .items("suggestions").mapNotNull{it.optJSONObject("placePrediction")?.let{p->p.getString("placeId") to p.getJSONObject("text").getString("text")}}
     }
     private fun circle(area:SearchArea)=JSONObject().put("circle",JSONObject().put("center",area.center.json()).put("radius",area.radius))
-    fun search(text:String,type:String?,area:SearchArea?,distance:Boolean,open:Boolean,ratings:Boolean=false):List<FoundPlace>{
-        val fields=if(ratings)basic+setOf("rating","userRatingCount") else basic
+    fun search(text:String,type:String?,area:SearchArea?,distance:Boolean,open:Boolean,ratings:Boolean=false,hours:Boolean=false):List<FoundPlace>{
+        val fields=buildSet{
+            addAll(basic)
+            if(ratings)addAll(setOf("rating","userRatingCount"))
+            if(hours)addAll(setOf("currentOpeningHours","regularOpeningHours","businessStatus","timeZone"))
+        }
         val nearby=text.isBlank() && area!=null
         val body=JSONObject().put("languageCode",language)
         if(nearby) {
@@ -139,7 +143,7 @@ internal class TravelServices(private val http:Transport,private val language:St
         val fields=if(reviews)full+"reviews" else full
         val url="$api/$id".toHttpUrl().newBuilder().addQueryParameter("languageCode",language)
         if(session!=null)url.addQueryParameter("sessionToken",session)
-        return parse(http.json(url.build().toString(),RequestCosts.places("DETAILS",fields,session!=null),mask=fields.joinToString(",")))
+        return parse(http.json(url.build().toString(),RequestCosts.places("DETAILS",fields,session!=null),mask=fields.joinToString(","))).also{require(it.id==id){"条目编号不符 / 掲載 ID が一致しません"}}
     }
     fun photo(ref:PhotoRef):ByteArray {
         require(ref.name.matches(Regex("places/[A-Za-z0-9_-]+/photos/[A-Za-z0-9_-]+")))

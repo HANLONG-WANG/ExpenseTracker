@@ -133,11 +133,14 @@ command-plan schema 由注册表完整生成，含全部命令的 inputSchema、
 
 旅行功能独立协商 `travel-v1`。请先读[协议旅行节](yohaku-command-protocol-v1.md#旅行专用-profile--travel-v1)。当前对照为本地参考工程，未部署。手机不识别外部文件的文字、表格或行程语义。原件保存、本机旅行包读写、整库恢复、云端提取各自确认。协商失败保留未发资料。普通办理能力摘要不包含旅行扩展。
 
+可编辑草案的 node.save、booking.save 可在 place 输入本次 trip.fields 中实际发出的 version 字符串。仅当能力中的 place 标有 x-travel-version 才支持。已有地点禁止改用本机地点编号、按名称推断、重复新建或套用其他任务的版本。仅关联原地点与当时版本，不修改地点，不授予其他站点或订单权限。旧能力继续支持先 place.save 再用前序引用对象。选定地点供参考，不得按名称、版本或同名地点扩展可改站点与订单。仅 trip.days、trip.nodes 和 trip.orders 中经授权的对应目标可用，保留锁定项。可编辑草案与只读检查均可在 trip.fields 按 version 提供未排期或历史地点。个人库任务无旅行目标，使用一份 purpose=PLACE_SELECTION、role=SOURCE、MIME 为 application/json 的文件，内容是与 trip.fields 同型的[字段数组示例](examples/travel-place-selection.valid.json)。PLACE_ATTRIBUTION 和 PLACE_SELECTION 均不能作订单凭证或证据。补件保留原授权。协议金额为按币种精确换算的最小单位整数，手机显示和编辑使用普通币种单位。
+
 手机对可用于本次用途的 Google 地名逐项核对，并另行确认保存和分发风险。仅在文字中点名时，必要署名作为 SOURCE 中 purpose 为 PLACE_ATTRIBUTION 的 UTF-8 纯文本随本次输入或补件封存，逐行列出名称与来源。不得将署名用作证据、订单凭证或可修改地点。核对勾选与摘录留在手机。该确认不替代来源授权。
 
 | 输入或回件 | 格式与使用条件 |
 | --- | --- |
 | 协商和任务 | [profile](travel-profile.v1.schema.json)、[旅行上下文](travel-context.v1.schema.json)、[来源](travel-source.v1.schema.json)、[本人选中的流水](travel-records.v1.schema.json)。原生包无账本 ID。任务外层绑定账本 |
+| 收藏排期与订单 | [手机输入](examples/travel-reference-context.valid.json)、[封存清单](examples/travel-reference-seal.valid.json)、[工作台回件](examples/travel-reference-answer.valid.json) 共享同一组版本与摘要 |
 | 旅行命令 | [全集能力示例](examples/travel-capabilities.valid.json)、[内层方案](travel-plan.v1.schema.json)。每任务缩减授权后重算 digest。普通命令仍走原目录 |
 | 版本与封存 | [提交](travel-submit.v1.schema.json)、[封存](travel-seal.v1.schema.json)、[示例](examples/travel-seal.valid.json)。补件另建提交身份。文件 ID 排序后计算输入集摘要 |
 | 结果 | [外层结果](travel-result.v1.schema.json)、[分片](travel-part.v1.schema.json)、[整包说明](travel-changes.v1.schema.json)、[草稿改动](travel-draft.v1.schema.json)、[错误](travel-failure.v1.schema.json)。[示例](examples/travel-result.valid.json)中合成身份与摘要需替换 |

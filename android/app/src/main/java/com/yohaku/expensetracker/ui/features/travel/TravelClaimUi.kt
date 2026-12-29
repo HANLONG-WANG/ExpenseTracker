@@ -28,6 +28,33 @@ import com.yohaku.expensetracker.data.command.*
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.serialization.json.*
 
+// Keep transient input ("", "12.") separate from protocol integers.
+internal fun claimMinor(text:String,code:String):Long? {
+    if(!text.matches(Regex("[0-9]+([.][0-9]+)?")))return null
+    return try{QuoteCurrency.valueOf(code).parse(text).minor}
+        catch(_:ArithmeticException){null}
+        catch(_:IllegalArgumentException){null}
+}
+private fun CommandStep.amountUnit(key:String,ctx:TravelContext):String?{
+    val raw=input[key]
+    val facts=ctx.trip?.selection
+    return when{
+        raw is JsonObject&&"minor" in raw->raw.getValue("currency").jsonPrimitive.content
+        key=="baseMinor"||key=="budgetMinor"->ctx.bookCurrency
+        command=="payment.link"&&key=="original"->facts?.payments?.find{it.uid==input["event"]?.jsonPrimitive?.content}?.currency
+        command=="payment.link"&&key=="order"->facts?.portions?.find{it.uid==input["portion"]?.jsonPrimitive?.content}?.currency
+        else->null
+    }
+}
+private fun JsonElement.asPrice(code:String):TravelPrice?{
+    val number=if(this is JsonObject)get("minor") else this
+    return number?.jsonPrimitive?.longOrNull?.takeIf{it>=0}?.let{TravelPrice(it,code)}
+}
+private fun CommandStep.moneyKey(k:String,v:JsonElement)=k=="baseMinor"||k=="budgetMinor"||
+    command=="payment.link"&&k in listOf("original","order")||v is JsonObject&&"minor" in v
+@Composable private fun CommandStep.fieldLabel(k:String)=
+    if(command=="payment.link"&&k=="order")word("订单金额","予約金額")else travelFieldName(k)
+
 @Composable internal fun TravelClaimPage(vm:AppViewModel,initial:TravelResultRow,close:()->Unit){
     val cloud=vm.cloud?:return
     var row by remember(initial){mutableStateOf(initial)}
@@ -104,20 +131,27 @@ import kotlinx.serialization.json.*
                 for((k,v) in actual.input)if(v!=JsonNull&&v.toString() !in setOf("[]","{}","\"\"")){
                     if(k in setOf("uid","title","name","summary","sourceUid"))continue
                     val shown=when{
+                        k=="place"&&v is JsonPrimitive->auth?.context?.trip?.fields.orEmpty().filter{it.version==v.content}
+                            .sortedBy{when(it.path){"name"->0;"localName"->1;"address"->2;else->3}}
+                            .take(2).joinToString(" · "){it.labelWithSource()}
+                        actual.moneyKey(k,v)->auth?.context?.let{actual.amountUnit(k,it)}?.let{v.asPrice(it)?.display()}?:"—"
+                        k=="shares"&&v is JsonArray->{
+                            val code=auth?.context?.trip?.selection?.payments?.find{it.uid==actual.input["event"]?.jsonPrimitive?.content}?.currency
+                            v.joinToString(" · "){share->code?.let{share.asPrice(it)?.display()}?:"—"}
+                        }
                         v is JsonPrimitive&&v.booleanOrNull!=null->if(v.boolean)word("是","はい")else word("否","いいえ")
                         v is JsonPrimitive->auth?.context?.trip?.nodes?.find{it.uid==v.content}?.title?:auth?.context?.trip?.orders?.find{it.uid==v.content}?.title?:v.content
                         v is JsonObject&&"ref" in v->"№ "+(plan.steps.indexOfFirst{it.id==v["ref"]?.jsonPrimitive?.content}+1)
                         v is JsonObject&&"zone" in v->listOf("date","time","zone").mapNotNull{v[it]?.jsonPrimitive?.contentOrNull}.joinToString("  ")
-                        v is JsonObject&&"minor" in v->TravelPrice(v.getValue("minor").jsonPrimitive.long,v.getValue("currency").jsonPrimitive.content).display()
                         else->displayTravelValue(v)
                     }
-                    FactRow(travelFieldName(k),shown)
+                    FactRow(actual.fieldLabel(k),shown)
                 }
                 if(editable)YLink(word("校正","修正"),{edit=actual},Modifier.testTag("travel-edit-"+step.id))
             }
         }
         if(editable){
-            auth?.sources?.filter{it.role=="SOURCE"&&it.purpose!=PLACE_CREDITS}?.forEach{m->
+            auth?.sources?.filter{it.role=="SOURCE"&&!it.placeOnly}?.forEach{m->
                 if(plan?.steps?.any{it.input["sourceUid"]==JsonPrimitive(m.sourceUid)}==true)
                     YToggle(word("保留凭证","証明書を保存")+" · "+m.name,m.sourceUid in choices.keep,{update(choices.copy(keep=choices.keep.toggle(m.sourceUid,it)))})
             }
@@ -133,10 +167,15 @@ import kotlinx.serialization.json.*
         vm.execute(close){cloud.editTravel(row,null,true)}
     }
     edit?.let{step->
-        var input by remember{mutableStateOf(step.input)}
-        TravelDraft(word("校正","修正"),step.input!=input,busy,{edit=null}){
+        val context=auth?.context?:return@let
+        var input by remember(step){mutableStateOf(step.input)}
+        val amounts=remember(step){mutableStateMapOf<String,String>()}
+        TravelDraft(word("校正","修正"),step.input!=input||amounts.isNotEmpty(),busy,{edit=null}){
+            var valid=true
             fun set(key:String,value:JsonElement){input=JsonObject(input+(key to value))}
             val keys=step.input.keys+when(step.command){
+                "trip.create"->listOf("budgetMinor")
+                "companion.save"->listOf("baseMinor")
                 "node.save"->listOf("time","minutes")
                 "booking.save"->listOf("address","reference","note")
                 else->emptyList()
@@ -145,6 +184,29 @@ import kotlinx.serialization.json.*
                 val v=input[k]?:JsonNull
                 if(k in setOf("uid","sourceUid","group")||v is JsonObject&&"ref" in v)continue
                 when{
+                    step.moneyKey(k,v)->{
+                        val code=step.amountUnit(k,context)
+                        if(code==null){
+                            valid=false
+                            YText(word("请重新核对金额来源","金額の参照元を再確認してください"))
+                            continue
+                        }
+                        val text=amounts[k]?:v.asPrice(code).input()
+                        val optional=k=="baseMinor"||k=="budgetMinor"
+                        val number=claimMinor(text,code)
+                        val allowed=number!=null||optional&&text.isEmpty()
+                        if(!allowed)valid=false
+                        YField(step.fieldLabel(k)+" · "+code,text,{next->
+                            amounts[k]=next
+                            val minor=claimMinor(next,code)
+                            if(minor!=null)set(k,if(v is JsonObject)JsonObject(v+("minor" to JsonPrimitive(minor)))else JsonPrimitive(minor))
+                            else if(next.isEmpty()&&optional)set(k,JsonNull)
+                        },numeric=true,inputTag="travel-money-"+k)
+                        if(!allowed){
+                            val digits=QuoteCurrency.valueOf(code).digits
+                            YText(word("请输入有效的非负金额，最多 $digits 位小数","0 以上、小数点以下 $digits 桁までの金額を入力してください"),color=LocalYohaku.current.warm)
+                        }
+                    }
                     k in setOf("date","startDate","endDate")->{
                         var owner by remember{mutableStateOf<YDateSelection?>(null)}
                         YDateFields(listOf(YDateField(k,travelFieldName(k),v.jsonPrimitive.contentOrNull.orEmpty())),owner,{owner=it},{_,d->set(k,JsonPrimitive(d))})
@@ -155,21 +217,16 @@ import kotlinx.serialization.json.*
                             set(k,JsonObject(v+(key to JsonPrimitive(it))+("offset" to JsonNull)))
                         })
                     }
-                    v is JsonObject&&"minor" in v->{
-                        YField(travelFieldName(k)+" · "+v.getValue("currency").jsonPrimitive.content,v.getValue("minor").jsonPrimitive.content,{
-                            it.toLongOrNull()?.let{m->set(k,JsonObject(v+("minor" to JsonPrimitive(m))))}
-                        },numeric=true)
-                    }
                     v is JsonPrimitive&&v.booleanOrNull!=null->YToggle(travelFieldName(k),v.boolean,{set(k,JsonPrimitive(it))})
                     v is JsonPrimitive&&k !in setOf("place","order","from","to","fare","start","end","due","depart","arrive","cancelBy")->{
-                        val numeric=k in setOf("minutes","dayNumber","people","quantity","count","page","budgetMinor","wait")
+                        val numeric=k in setOf("minutes","dayNumber","people","quantity","count","page","wait")
                         YField(travelFieldName(k),v.contentOrNull.orEmpty(),{
                             set(k,if(numeric)it.toLongOrNull()?.let(::JsonPrimitive)?:JsonNull else JsonPrimitive(it))
                         },numeric=numeric)
                     }
                 }
             }
-            YButton(word("保存校正","修正を保存"),{update(choices.copy(inputs=choices.inputs+(step.id to input),choices=emptyMap()));edit=null},primary=true)
+            YButton(word("保存校正","修正を保存"),{update(choices.copy(inputs=choices.inputs+(step.id to input),choices=emptyMap()));edit=null},Modifier.testTag("travel-edit-save"),primary=true,enabled=valid&&!busy)
         }
     }
 }
@@ -183,10 +240,10 @@ private fun displayTravelValue(v:JsonElement):String=when(v){
     "date"->word("日期","日付");"time"->word("时刻","時刻");"zone"->word("时区","時間帯")
     "dayNumber"->word("第几天","何日目");"minutes"->word("分钟","分");"title","name"->word("名称","名前");"startDate"->word("开始日期","開始日")
     "endDate"->word("结束日期","終了日");"address"->word("地址","住所");"reference"->word("预约号","予約番号")
-    "people"->word("人数","人数");"note"->word("备注","メモ");"budgetMinor"->word("预算（最小单位）","予算（最小単位）")
+    "people"->word("人数","人数");"note"->word("备注","メモ");"budgetMinor"->word("预算","予算")
     "depart","start"->word("开始","開始");"arrive","end"->word("结束","終了");"fare"->word("票价","運賃")
     "wait"->word("等待","待ち時間");"mode"->word("方式","手段");"transfers"->word("换乘","乗り換え")
-    "fixed"->word("固定时刻","時刻を固定");"locked"->word("锁定","固定");"buffer"->word("缓冲","余裕時間")
+    "summary"->word("路线摘要","経路の概要");"fixed"->word("固定时刻","時刻を固定");"locked"->word("锁定","固定");"buffer"->word("缓冲","余裕時間")
     "group"->word("分组","グループ");"category"->word("分类","カテゴリ");"place"->word("地点","場所")
     "count","quantity"->word("数量","数量");"packed"->word("已收拾","準備済み");"packing"->word("行李","持ち物")
     "due","deadline"->word("期限","期限");"cancelBy"->word("取消期限","キャンセル期限");"type","kind"->word("类型","種類")
@@ -198,7 +255,7 @@ private fun displayTravelValue(v:JsonElement):String=when(v){
     "segments"->word("区间","区間");"fareKind"->word("票价类型","運賃種別");"page"->word("页码","ページ")
     "startTime"->word("出发时刻","出発時刻");"walkLimit"->word("步行上限","徒歩上限")
     "first","second"->word("日期","日付");"before"->word("排在此项前","この予定の前")
-    "original"->word("原币金额","元通貨の金額");"baseMinor"->word("本币最小单位","基準通貨の最小単位")
+    "original"->word("原币金额","元通貨の金額");"baseMinor"->word("本币金额","基準通貨の金額")
     "payer"->word("付款人","支払者");"event"->word("流水","明細");"reserve"->word("预留","確保額")
     "refund"->word("退款","返金");"shares"->word("分摊","負担");"portion"->word("份额","負担額");"arrival"->word("到达","到着")
     else->key

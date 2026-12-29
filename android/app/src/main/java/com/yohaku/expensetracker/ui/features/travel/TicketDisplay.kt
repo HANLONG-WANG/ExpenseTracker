@@ -46,6 +46,7 @@ import kotlinx.coroutines.*
     var bright by rememberSaveable{mutableStateOf(false)}
     var awake by rememberSaveable{mutableStateOf(false)}
     val pager=rememberPagerState{maxOf(ticket.proofs.size,1)}
+    var pages by rememberSaveable(ticket.id,ticket.proofs){mutableStateOf(ticket.proofs.map{it.page-1})}
     val scope=rememberCoroutineScope()
     Dialog(close,DialogProperties(usePlatformDefaultWidth=false)){
         val view=LocalView.current
@@ -76,7 +77,7 @@ import kotlinx.coroutines.*
             HorizontalPager(pager,Modifier.weight(1f).fillMaxWidth()){index->
                 val proof=ticket.proofs.getOrNull(index)
                 val asset=assets.find{it.id==proof?.asset}
-                if(proof!=null && asset!=null)Original(asset,proof)
+                if(proof!=null && asset!=null)Original(asset,pages[index]){value->pages=pages.toMutableList().apply{set(index,value)}}
                 else Column(Modifier.verticalScroll(rememberScrollState())){
                     TripArt("BAG",Modifier.fillMaxWidth().height(160.dp))
                     if(ticket.url.isBlank())YText(word("暂无本机票面","端末にチケット画像がありません"))
@@ -87,12 +88,18 @@ import kotlinx.coroutines.*
                 YToggleChip(word("高亮","高輝度"),bright,{bright=!bright},Modifier.testTag("ticket-bright"))
                 YToggleChip(word("常亮","画面を維持"),awake,{awake=!awake},Modifier.testTag("ticket-awake"))
                 ticket.order?.let{id->YLink(travelText(R.string.travel_orders),{ui.close();show("order",id)})}
+                val current=ticket.proofs.getOrNull(pager.currentPage)
+                val source=assets.find{it.id==current?.asset&&it.origin=="MATERIAL"}
+                val owner=p.orders.singleOrNull{it.state!="CANCELLED"&&it.id==ticket.order}
+                    ?:p.orders.singleOrNull{it.state!="CANCELLED"&&source!=null&&source.id in it.assets}
+                if(owner!=null||source!=null)CloudStart(vm,t,t.target().copy(kind="TICKET",order=owner?.id),
+                    "cloud-ticket",CloudSeed(proofPage=pages.getOrNull(pager.currentPage)?.plus(1)),source)
             }
         }
     }
 }
 
-@Composable private fun PlanUi.Original(asset:Asset,proof:Proof){
+@Composable private fun PlanUi.Original(asset:Asset,page:Int,selectPage:(Int)->Unit){
     val context=LocalContext.current
     if(asset.text!=null){
         Column(Modifier.verticalScroll(rememberScrollState())){
@@ -101,7 +108,6 @@ import kotlinx.coroutines.*
         }
         return
     }
-    var page by rememberSaveable(asset.id){mutableIntStateOf(proof.page-1)}
     var count by remember{mutableIntStateOf(1)}
     var failed by remember{mutableStateOf(false)}
     var zoom by remember{mutableFloatStateOf(1f)}
@@ -145,9 +151,9 @@ import kotlinx.coroutines.*
             if(failed)YText(word("无法显示原件，请检查文件和页码","原本とページ番号を確認してください"))
         }
         if(count>1)YActionRow{
-            YButton(word("上一页","前へ"),{page--},enabled=page>0)
+            YButton(word("上一页","前へ"),{selectPage(page-1)},Modifier.testTag("ticket-prev-page"),enabled=page>0)
             YText("${page+1} / $count")
-            YButton(word("下一页","次へ"),{page++},enabled=page+1<count)
+            YButton(word("下一页","次へ"),{selectPage(page+1)},Modifier.testTag("ticket-next-page"),enabled=page+1<count)
         }
         FlowRow(horizontalArrangement=Arrangement.spacedBy(13.dp)){
             YLink(word("放大","拡大"),{zoom=(zoom*1.5f).coerceAtMost(8f)})

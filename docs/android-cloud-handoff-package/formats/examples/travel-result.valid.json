@@ -2,7 +2,7 @@
     "artifacts": [],
     "baseRootHash": null,
     "book_id": "book",
-    "catalog_digest": "0ea955558ba0510328d38143059ffad6793b0c8a03142b9eca88863eafc4208e",
+    "catalog_digest": "8430277c6892e6c45e9a4584a69a9f2af6aadffcee762228f4ba6a29623a7639",
     "context_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "evidence": [],
     "format": "yohaku.travel-result",
@@ -13,7 +13,7 @@
     "objects": [],
     "plan": {
         "book_id": "book",
-        "catalog_digest": "0ea955558ba0510328d38143059ffad6793b0c8a03142b9eca88863eafc4208e",
+        "catalog_digest": "8430277c6892e6c45e9a4584a69a9f2af6aadffcee762228f4ba6a29623a7639",
         "context_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "format": "yohaku.command-plan",
         "message": "",

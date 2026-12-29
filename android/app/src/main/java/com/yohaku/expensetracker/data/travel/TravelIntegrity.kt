@@ -100,6 +100,11 @@ internal suspend fun YohakuDatabase.verifyTravel() {
         WHERE (a.activityId IS NOT r.activityId AND NOT (a.activityId IS NULL AND r.relation='PHOTO')) OR a.kind='COVER'""")
     reject("""SELECT 1 FROM travel_place p LEFT JOIN travel_place_revision r ON
         p.bookId=r.bookId AND p.id=r.placeId AND p.currentRevisionId=r.id WHERE r.id IS NULL OR p.state NOT IN ('SAVED','REFERENCE','ARCHIVED')""")
+    reject("""SELECT 1 FROM travel_place_alias a JOIN travel_place p ON p.bookId=a.bookId AND p.id=a.oldId
+        WHERE p.state!='ARCHIVED' OR EXISTS(SELECT 1 FROM travel_place_alias b WHERE b.bookId=a.bookId AND b.oldId=a.canonicalId)
+        OR EXISTS(SELECT 1 FROM travel_listing l WHERE l.bookId=a.bookId AND l.activePlace=a.oldId)
+        OR EXISTS(SELECT 1 FROM trip_favorite f WHERE f.bookId=a.bookId AND f.placeId=a.oldId)
+        OR EXISTS(SELECT 1 FROM travel_place_merchant m WHERE m.bookId=a.bookId AND m.placeId=a.oldId)""")
     reject("""SELECT 1 FROM travel_place_merchant l LEFT JOIN merchant_locations m ON l.bookId=m.bookId AND l.locationId=m.id
         WHERE (l.locationId IS NOT NULL AND (m.merchantId!=l.merchantId OR l.matchKey!='L:'||l.locationId))
         OR (l.locationId IS NULL AND l.matchKey!='M:'||l.merchantId)""")

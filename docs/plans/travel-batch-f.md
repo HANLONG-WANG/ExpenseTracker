@@ -175,3 +175,35 @@ print2.log、products1.xml 和 products1/。三模板 1785×2526 分页图片直
 - `unit3.log` 为 JVM 全组，440 项中 439 通过，跳过依赖本地样本的 CsvParserTest.localSampleStatistics。`suite.log` 与 `suite/results.xml` 为 27 项仪器验证，覆盖 TravelRepairTest、TripCloudTest、TripExchangeTest、TripPrintTest、TravelIntentTest、BookLifecycleStorageTest 及 BackupRoundTripTest 的整库替换往返，均通过。`verification.txt` 核对参考包 72 个摘要、17 份 schema、样例、协议及已交接的 Android 回件样本。git diff --check 通过。
 - TravelExchangeFlowTest 使用 looks=all、visual=true 和 TravelTestActivity 的窗口资源，未改系统尺寸。C1 的 `main/travel-f` 共 144 张，中日文各三主题、384dp。G2 接入后 `narrowFinal/travel-f` 共 72 张，日文三主题、320dp、1.3 倍。实看 `main/travel-f/review.jpg`、`send.jpg`、`narrowFinal/travel-f/review.jpg`、`credits.jpg`，原图同目录的 m-cover、n-risk、9-send、o-related 和 windows.txt 可复核。只按本机暂存，未触发外发。窄屏一次在替换标题后等待确认弹层超时，记录于 `narrowIssue.log`。把测试的移动按钮坐标点击换成检查标题后执行可用的无障碍操作，复跑通过。主尺寸保留之前已通过的 C1 记录。
 - 本次仅合成数据、离线替身，未开启 Google 或真实工作台，未验证实际授权、免费条件、线上服务、公开链接、系统接收方及打印机。未构建交付 APK、修改应用版号、提交、推送或部署。模拟器自动启动遇到 SIGSEGV，改用 -gpu host 启动后重新绑定。只用本轮全新隔离包，`before.txt` 和 `after.txt` 各 20 行且完全相同。已关闭本轮设备，退出码 0，复查 booted=false、open 为空。Gradle 串行执行，无运行中的任务，Android、工作台及设备独占已释放。
+
+## 全局首审回修 · M3、N2、N6
+
+本轮以 cd73f76f 和已有 E、B、D 变更（含 Room 63）为底。工作记录在 `/tmp/travel-f-global.jy5s5jUy/`。只用新建隔离包 `.tripfjy5s5juy`、合成数据、离线替身与仓库工作台参考代码。
+
+- 修前 `beforeUI/travel-f/proof.jpg` 与同目录六张原图在原生 D3 菜单、双站选择、订单页、旅行收藏、领取校正与导入核对重现。选中两家未排收藏对应的名称字段后，原 PLAN 仍只接受站点与订单关联的版本，实收上下文 `beforeUI/scope/scope-magazine-zh.json` 中 fields 为空。12.34 美元显示成 1234，导入提示未区分原记录和实际付款。
+- 使用相同样本修复。新入口在来源页上打开办理页，返回保留原页面。当天与行程多选按实际天和站点，路段只取两端，订单单独获得目标，不自动勾整天。当前票页预选一页，仍须检查选区和隐私。未排地点可在 PLAN 与 ANSWER 独立选取。只选参考地点时不授予已有站点修改权限，选择安排日期时也不自动勾整天站点。整包仍发送全程安排、预订、估价和清单，修改授权与整包内容分开核对。原件另选。
+- `CloudStart(vm,trip,trip?.target()?:FileTarget(book,kind="PLACE"),"cloud-place",CloudSeed(versions=setOf(revision.id)))` 是 A 统一详情可用的接点。PlanHost 按实际历史 r.id 传入，PlaceLibrary 详情和版本列表使用相应修订。个人库候选用 currentLibrary，历史用 pinned 按账本及明确选取的修订读取，合并后不改发保留根的最新地址。
+- 旅行沿用 trip.fields，个人库用带用途 PLACE_SELECTION 的 SOURCE，内容为同型 ProjectedField 数组，不添加旅行身份。两种输入均按字段用途和原署名核对，文字提及继续用 C1 逐项确认。出站清单与旧账本任务保持独立。手机和参考工作台拒绝以地点资料或署名作证据或凭证，按 uid 拒绝修改未选和锁定站点、使用未选订单。补件不重新提交地点字段。恢复后核对清单、原授权和摘要。
+- N2 在本机导入与整包返回的最终确认中明确原付款记录不随包带入，付款和预订不会自动发生。N6 用 QuoteCurrency 与 TravelPrice 做精确十进制转换。按币种显示预算、本币、估价、票价与已选分摊金额，输入 12.345 美元不能保存，12.03 的协议值为整数 1203。日元及越南盾拒绝带非零小数的金额。
+- **定位**　数据层 TravelSources、TravelWire、CloudRepository、TripExport、TravelCommands，页面 TravelCloudUi、CloudScreens、TravelClaimUi、ImportPackageUi、PlanHost、PlanEditing、PlanBoard、PlaceLibrary、Bookings、Wallet、TicketDisplay。测试见 TravelRepairTest、TravelExchangeFlowTest、TravelClaimAmountTest、TripCloudTest、TripExchangeTest。同步根目录与 Android 说明、落地规格、UI 对照、协议四份、格式说明、两份交接、样例、清单、工作台 service.ts、protocol.ts、travel-contract.mjs 与 Android 的测试回件。没有新增迁移、MCP 工具、HTTP 接口或命令。
+- **修正记录**　首轮数据回归发现缩小日期后的旧勾选被当作失效编号，现对存在的站点取最终日期交集，未知编号仍拒绝。照片回件用例需显式选中拟替换的参考地点。用本轮手机生成的 PLAN、PACKAGE 与个人库源文件更新样例，给参考实现生成的回件重新做手机验证。旧断言写死 12:00，而本轮输入在撤销其他变更后保留本机 13:15，已改为逐字段比较同一未变站点。试跑目录 suiteAttempt、suiteFixture 留作排查，不作为最终通过依据。
+
+### 最终核对与限制
+
+- `suite.log`、`suite/results.xml` 与 `verification.txt` 记录串行离线 Gradle。JVM 共 449 项，448 通过，跳过依赖本地样本的 CsvParserTest.localSampleStatistics。35 项仪器全过，含合成选区与范围、历史映射、回件校正及应用撤销、包重导、授权、整库恢复、G1/G2 及普通任务混合输入。手机拒绝未选站点修改见 `suite/repair/unauthorized.txt`。未改变 Room 和应用版号。
+- `suite/repair/scope/` 九组为手机端经暂存、重开、准备和离线 HTTP 替身接收的实际请求与文件。可将 TRAVEL_SCOPE_INPUT 设为该目录绝对路径，从工作台交接包根执行 node contract-test.mjs。默认内置样例与九组输入各通过 27 项，分别见 `defaultContract.log`、`confirmedContract.log`。工作台回件 `bridgeFinal/` 中四份文件摘要与 Android 仪器样本一致。清单 77/77、17 份 schema、四处协议和样例一致。git diff --check 通过。需一起收录新增的 TravelClaimAmountTest、两份地点字段样例、工作台 fixtures/travel/library 及更新文件名的选区 PNG。
+- `TravelExchangeFlowTest.selectedScope` 从正常页面发起，先点仅本机暂存，再由测试用独立替身取回草稿发送并检查实际文件。主尺寸 `main/travel-f/` 六种中日文组合 126 张，日文 320dp、1.3 倍 `narrowFinal/travel-f/` 三主题 65 张。均为 looks=all、visual=true，使用 TravelTestActivity，配置见 windows.txt。实看 `main/travel-f/{entries,scope,review}.jpg`、`narrow/travel-f/{entry,scope,review}.jpg`、`narrowFinal/travel-f/final.jpg`、`suite/travel-f/last.jpg` 和修前图。首轮窄屏从预定第 2 页进入，后续主尺寸和最终窄屏从第 1 页翻到第 2 页再进入，均只提交第 2 页。后加的切模式与返回修改在杂志主题中文主尺寸和日文窄屏执行。主尺寸、最终窄屏、最终套件的 scope 目录分别复核 42、22、8 份实际出站上下文。未操作真实系统分享、打印或线上账号，未核实线上授权、免费条件或部署。
+- T3 自动启动报 SIGSEGV，手工按 -gpu host 启动，重连 AVD 名称时面板尝试第二次启动并退出，随后绑定同一已运行实例 emulator-5554。隔离包安装前后 `before.txt`、`after.txt` 各 20 行且 diff 为空。仅关闭本轮启动的模拟器。保存快照时日志有 stop: Not implemented，退出码 0，复核 booted=false、open 为空。未改系统设置或权限，未构建交付包，未提交推送。Android、Gradle、工作台和设备独占均已释放。
+
+## 全局复验回修 · R1（已通过本机定向复验）
+
+基线为 cd73f76f 加共享工作区已有改动，含 A 统一详情、D 别名和 Room 63。证据在 `/tmp/travel-f-r1.oAZmswjs/`。仅本次新建的隔离包 `.tripr1oazmswjs` 和合成数据。
+
+- **复现**　修前 `beforeR1/repair/r1.txt` 和 `beforeR1/repair/reference/`。D3、零个已选站点、两个收藏的六个字段已送达。回件领取后，试算在 TravelCommands.kt 原第 188 行拒绝了实际授权的版本。
+- **修复**　TravelRegistry、TravelWire、TravelCommands、TravelClaimUi 和参考工程 lib/protocol.ts。node.save 与 booking.save 共用两种引用。原有前序 place.save 输出继续使用引用对象。新能力在 place 槽标明 x-travel-version，字符串只能对应本次封存的 trip.fields[].version。手机在领取和校正后试算分别校验，按本账本 pinned 查原配对，核对页展示已获准的名称、地址等。提交重读别名根。已有地点不进入新建地点清单，撤销不会删除原收藏。旧目录摘要走原能力，不能凭字段存在新增引用权。未更改命令名称、命令版号、Room、HTTP 或 MCP 接口。
+- **手机 → 工作台 → 手机**　TravelRepairTest.referenceScheduling、TripCloudTest.Desk 和 travel-contract.mjs。用 `mobile/repair/reference/` 实际手机文件刷新工作台 fixtures/travel/reference。离线工作台检查未授权站点、未知版本、前序引用和正例，输出 `bridge/reference-seal.json` 与 `bridge/reference-answer.json`。为跨进程离线重放，测试在第二个合成库重建同一账本、旅行和版本标识，沿用原请求的提交身份与日期，替身返回工作台分配的文件身份。核对两次请求和每个输入的原始字节一致、重新封存结果相同。把工作台未经改写的回件交给手机正常领取、核对、应用、撤销。回件 SHA-256 为 `b30838d400b3249e277dbf140ecd897564c90a8e72744a9f7261fbd26dc22328`。
+- **结果**　`suite/repair/r1.txt` 记录雪灯工房 10:00、運河珈琲 11:00，对应原地点及版本，午餐订单引用原咖啡店，处于待确认状态。地点库仍为两家，待安排 0。未授权的 17:00 站点保持原样。撤销后新增站点及订单移除，保留 2 个收藏及原站点。拒绝原地点编号、别账本版本、同一地点未发出的另一版和校正时的越权替换。另一个任务先封存、再合并、再领取应用并撤销，地点与订单保留旧编号及修订，收藏使用保留根。没有把新地址补入旧请求。
+- **视觉**　TravelExchangeFlowTest.scheduleFavourites 自真实收藏多选进入，勾 D3、坐标、地址，暂存后由离线替身接续，实际点击领取核对和确认应用，查看行程、地图和待安排，调用正式撤销后复看收藏。looks=all、visual=true，以 TravelTestActivity 资源指定 384dp 中日文三主题 42 张，320dp 日文 1.3 三主题 21 张。实看 `main/travel-f/` 和 `narrow/travel-f/` 的 review.jpg、result.jpg 及窗口记录。主尺寸两枚位置针，窄屏相邻点聚合为 ×2，未出现未定位，撤销后两张卡重新出现。无真实底图调用。
+- **交界**　S1 仍由 D 处理。合并后，排期节点中的旧 placeId 与收藏中的保留根可以不同。PlanBoard.kt:197 的待安排判断、MapBoard.kt:147 的收藏星标排除需按别名根比较，不能改写旧修订或改用新地址。未合并两店已实测完整界面，合并后验证到数据库配对与收藏根，不声称上述两处界面已修。待安排架末尾链接竖排仍可见，交给 B 的工具条收尾，未动 B 的 S3/S4。
+- **回归**　最终 `suite.log`、`suite/results.xml`、`registry.xml` 记录 26 项仪器、5 项命令注册表 JVM 通过。覆盖版本、试算、关联、合并、旧包重导、旧授权、回件与撤销。工作台默认样例与九组手机输入各 28 项通过，见 `bridge.log` 和 `checked.log`。`verification.txt` 核对清单 81/81、17 份 schema、协议四份、双交接样例、原始手机文件和工作台回件。git diff --check 通过。同步 README、落地规格、UI 对照、格式说明、能力、schema、交接包与 MANIFEST。收录新 fixtures/travel/reference、计划选区 PNG、新增三份 reference 测试资产及两份格式目录下的 travel-reference-* 示例。
+- **环境**　Gradle 离线串行。设备面板自动启动遇到 SIGSEGV，改为 -gpu host 手工启动并绑定运行实例。未改设置、权限或其他应用。before.txt 与 after.txt 各 20 项一致。仅关闭自建实例，保存快照时日志含 stop: Not implemented，退出 0，复查 booted=false、open 为空。未联网、外发、部署、计费、提版、生成交付包、提交或推送。未验证线上网关、真实 Google、真机或整机尺寸。Android、Gradle、设备与工作台独占已释放。

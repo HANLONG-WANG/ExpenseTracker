@@ -28,7 +28,8 @@ interface CalendarBackend {
 }
 class AndroidCalendars(private val resolver:ContentResolver):CalendarBackend {
     override fun calendars()=requireNotNull(resolver.query(Calendars.CONTENT_URI,arrayOf(Calendars._ID,Calendars.CALENDAR_DISPLAY_NAME),
-        "calendar_access_level>=? AND visible=1 AND sync_events=1",arrayOf(Calendars.CAL_ACCESS_CONTRIBUTOR.toString()),null)).use{c->
+        "calendar_access_level>=? AND visible=1 AND deleted=0 AND (sync_events=1 OR account_type=?)",
+        arrayOf(Calendars.CAL_ACCESS_CONTRIBUTOR.toString(),ACCOUNT_TYPE_LOCAL),null)).use{c->
         buildList{while(c.moveToNext())add(c.getLong(0) to c.getString(1).orEmpty())}
     }
     private val fields=arrayOf(Events.TITLE,Events.DTSTART,Events.DTEND,Events.EVENT_TIMEZONE,Events.EVENT_END_TIMEZONE)

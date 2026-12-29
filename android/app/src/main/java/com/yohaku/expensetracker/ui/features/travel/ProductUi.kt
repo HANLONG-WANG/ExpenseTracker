@@ -39,12 +39,18 @@ import com.yohaku.expensetracker.platform.TravelPrint
     val busy by vm.busy.collectAsStateWithLifecycle()
     var proof by remember{mutableStateOf<Product?>(null)}
     var preset by remember{mutableStateOf(seed)}
-    val first=remember(t,preset){
+    val site=preset.takeIf{it.startsWith("site:")}?.substringAfter(':')
+    // Resolve membership through the root, but never substitute its current revision.
+    val siteRevision=site?.let{place(it)?.place?.currentRevisionId}
+    val first=remember(t,preset,aliases,siteRevision){
         val day=preset.takeIf{it.startsWith("day:")}?.substringAfter(':')
-        val site=preset.takeIf{it.startsWith("site:")}?.substringAfter(':')
         val photo=preset.takeIf{it.startsWith("photo:")}?.substringAfter(':')
-        val items=p.nodes.filter{!it.system&&(site==null||it.place==site)}
-        val days=if(day!=null)setOf(day)else if(site!=null)items.map{it.date}.toSet().ifEmpty{setOf(date)}else p.days.map{it.date}.toSet()
+        val root=s.placeRoot(site)
+        val items=p.nodes.filter{!it.system && (root==null || s.placeRoot(it.place)==root)}
+        val orders=p.orders.filter{root==null || s.placeRoot(it.place)==root}
+        val days=if(day!=null)setOf(day)else if(site!=null)
+            (items.map{it.date}+orders.mapNotNull{it.date}).toSet().ifEmpty{setOf(date)}
+            else p.days.map{it.date}.toSet()
         val steps=when{
             photo!=null->listOf(Chapter.PHOTO)
             site!=null->listOf(Chapter.PLACE,Chapter.MAP)
@@ -52,8 +58,9 @@ import com.yohaku.expensetracker.platform.TravelPrint
             preset=="review"->listOf(Chapter.COVER,Chapter.CITY,Chapter.STAMPS,Chapter.VISITS,Chapter.PHOTO)
             else->listOf(Chapter.COVER,Chapter.CITY,Chapter.TIMES,Chapter.ROUTE,Chapter.RIDE,Chapter.STAY)
         }
-        PublicationChoice(theme,ja,days,items.map{it.id}.toSet(),p.orders.filter{site==null||it.place==site}.map{it.id}.toSet(),
-            steps,TripScope(assets=setOfNotNull(photo)),basis=t.budgetBasis,title=name,place=site)
+        PublicationChoice(theme,ja,days,items.map{it.id}.toSet(),orders.map{it.id}.toSet(),
+            steps,TripScope(assets=setOfNotNull(photo)),basis=t.budgetBasis,title=name,
+            placeRevision=siteRevision?.takeIf{items.isEmpty() && orders.isEmpty()})
     }
     var c by remember(first){mutableStateOf(first)}
     val result=proof
@@ -91,7 +98,6 @@ import com.yohaku.expensetracker.platform.TravelPrint
         c=next.copy(scope=next.scope.copy(assets=next.scope.assets.intersect(images)),cover=next.cover?.takeIf{it in images})
     }
     val revisions by produceState<List<PlaceRevision>>(emptyList(),t){value=vm.travel.locations(t,listOf(p),true)}
-    val scope=if(seed.startsWith("site:"))seed.substringAfter(':')else null
     TravelDraft(travelText(R.string.travel_product),c!=first,busy,close){
         TravelChoice(word("用途","用途"),preset,listOf("group" to word("同行人行程单","同行者用の日程表"),"guide" to word("个人手册","旅のしおり"),
             "review" to word("旅行回顾","旅の振り返り"))+if(':' in seed)listOf(seed to word("当前选择","選択中の内容"))else emptyList()){preset=it}
@@ -118,8 +124,8 @@ import com.yohaku.expensetracker.platform.TravelPrint
         if(p.orders.isNotEmpty())Fold(word("订单","予約"),c.orders.size){
             p.orders.filter{it.state!="CANCELLED"}.forEach{o->YToggle(o.title,o.id in c.orders,{update(c.copy(orders=c.orders.toggle(o.id,it)))})}
         }
-        val used=(p.chosenStops(c).mapNotNull{it.revision}+p.chosenOrders(c).flatMap{o->listOfNotNull(o.revision)+o.segments.flatMap{listOfNotNull(it.originRev,it.destinationRev)}}).toSet()
-        PlaceScope(vm.travel,revisions.filter{it.id in used||scope!=null&&it.placeId==scope},c.scope,c.purpose){update(c.copy(scope=it))}
+        val used=p.publicationRevisions(c)
+        PlaceScope(vm.travel,revisions.filter{it.id in used},c.scope,c.purpose){update(c.copy(scope=it))}
         AssetScope(allowed,c.scope){selection->
             val selected=allowed.filter{it.id in selection.assets}
             val extra=selected.map{if(it.kind=="PHOTO"||it.kind=="COVER"||it.activityId==null)Chapter.PHOTO else Chapter.PROOF}

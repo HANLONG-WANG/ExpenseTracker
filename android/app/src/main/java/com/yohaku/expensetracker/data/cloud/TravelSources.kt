@@ -102,11 +102,35 @@ fun preparePages(pages:List<SourcePage>,dir:File):List<TravelSource>{
 data class TravelRequest(val book:String,val target:Trip?,val title:String,val request:String,val goal:String,
     val mode:String,val language:String,val dates:Set<String> = emptySet(),val stops:Set<String> = emptySet(),
     val events:Set<String> = emptySet(),val from:String?=null,val to:String?=null,val scope:TripScope=TripScope(),
-    val supplement:String?=null,val authorized:Set<String> = emptySet(),val orders:Set<String> = emptySet())
+    val supplement:String?=null,val authorized:Set<String> = emptySet(),val orders:Set<String> = emptySet(),
+    // Read-only references, independent of the writable node/order selection.
+    val placeVersions:Set<String> = emptySet())
+
+internal fun Order.cloudVersions()=listOfNotNull(revision)+segments.flatMap{listOfNotNull(it.originRev,it.destinationRev)}
+
+internal suspend fun TravelRepository.libraryVersions(b:String,includeArchived:Boolean=true):List<PlaceRevision> =
+    places.currentLibrary(b).first().filter{includeArchived||it.place.state!="ARCHIVED"}.map{it.place.currentRevisionId}.chunked(400).flatMap{places.pinned(b,it)}
+
+private val staleScope="选择的项目或地点版本已变化，请重新核对 / 選んだ項目や場所の版が変わりました。再確認してください"
+
+// A narrower date choice wins over retained checkmarks. Unknown IDs still fail revalidation.
+private fun TravelRequest.selectedNodes(plan:Itinerary):List<Stop>{
+    val matched=plan.nodes.filter{it.id in stops}
+    require(matched.size==stops.size){staleScope}
+    return matched.filter{it.date in dates&&(!it.system||goal=="ROUTE")}
+}
+
+private fun List<PlaceRevision>.masked(scope:TripScope,ids:Set<String>)=scope.copy(
+    fields=scope.fields.filterKeys{it in ids}+filterNot{it.id in ids}.associate{it.id to emptySet<String>()})
+
+private fun SharedPlaces.requireSelected(ids:Set<String>){
+    require(ids.all{!fields[it].isNullOrEmpty()}){
+        "请为选中的地点勾选可提供的字段，或移除该地点 / 選択した場所の共有項目を選ぶか、場所を外してください"}
+}
 
 suspend fun TravelRepository.outbound(context:Context,r:TravelRequest,files:List<TravelSource>,dir:File):TravelUpload{
     if(r.supplement==null)require(r.title.isNotBlank()&&r.request.isNotBlank()&&r.mode in setOf("PLAN","ANSWER","PACKAGE"))
-    require(files.all{it.meta.role=="SOURCE"})
+    require(files.all{it.meta.role=="SOURCE"&&!it.meta.placeOnly})
     val b=r.book
     val t=r.target
     val inputs=files.toMutableList()
@@ -142,10 +166,20 @@ suspend fun TravelRepository.outbound(context:Context,r:TravelRequest,files:List
         if(current!=null){
             val grants=auth?.packageScope?:TripScope(fields=original?.fields.orEmpty().groupBy{it.version}
                 .mapValues{(_,rows)->rows.map{it.path}.toSet()},risk=original?.fields.orEmpty().any{it.origin=="GOOGLE_PLACES"})
-            val revisions=locations(current,listOfNotNull(readWork(current),auth?.baseline?.plan))
+            val existing=locations(current,listOfNotNull(readWork(current),auth?.baseline?.plan))
+            // A favourite may have a newer version than the one this job was given.
+            val missing=grants.fields.keys-existing.map{it.id}.toSet()
+            val revisions=existing+missing.chunked(400).flatMap{places.pinned(b,it)}
             // A previous selection is not permission to send contact or location data again in new text.
             val limits=revisions.associate{it.id to (grants.fields[it.id].orEmpty()-setOf("phone","coordinates","address"))}
             inspectFiles(sharing(revisions,grants.copy(fields=limits),Use.CLOUD,priorGrants=true))
+        }
+        if(current==null&&auth?.context?.goal=="LIBRARY"){
+            val pinned=auth.libraryFields.map{it.version}.distinct().chunked(400).flatMap{places.pinned(b,it)}
+            val revisions=(libraryVersions(b)+pinned).distinctBy{it.id}
+            val paths=auth.libraryFields.groupBy{it.version}.mapValues{(_,rows)->rows.map{it.path}.toSet()-setOf("phone","coordinates","address")}
+            val scope=TripScope(fields=paths,risk=auth.libraryFields.any{it.origin=="GOOGLE_PLACES"})
+            inspectFiles(sharing(revisions,revisions.masked(scope,paths.keys),Use.CLOUD,priorGrants=true))
         }
         // Only the new files and their descriptor are transmitted. Keep an independent id for
         // this offline draft, bound to the exact submission from which it obtained its grants.
@@ -163,7 +197,12 @@ suspend fun TravelRepository.outbound(context:Context,r:TravelRequest,files:List
     }
     val archive=if(r.mode=="PACKAGE"){
         val file=File(dir,"journey.yohaku-trip")
-        val original=writeProjectedTrip(requireNotNull(t),r.scope,file,Use.CLOUD,false,collect("package"))
+        val allowed=r.placeVersions.let{explicit->
+            val plan=readWork(requireNotNull(t))
+            explicit+r.selectedNodes(plan).mapNotNull{it.revision}+
+                plan.orders.filter{it.id in r.orders}.flatMap{it.cloudVersions()}
+        }
+        val original=writeProjectedTrip(requireNotNull(t),r.scope,file,Use.CLOUD,false,collect("package"),allowed)
         inputs+=source(file,file.name,TripArchive.MIME,"TRIP")
         original
     }else null
@@ -172,19 +211,34 @@ suspend fun TravelRepository.outbound(context:Context,r:TravelRequest,files:List
         val title=r.title.trim()
         val request=r.request
         var baseline:TravelWork?=null
+        if(t==null&&r.goal=="LIBRARY"){
+            val revisions=withPinned(b,libraryVersions(b,false),r.placeVersions)
+            val view=sharing(revisions,revisions.masked(r.scope,r.placeVersions),Use.CLOUD)
+            view.requireSelected(r.placeVersions)
+            inspectFiles(view)
+            view.reviewInput(title,collect("title"))
+            view.reviewInput(request,collect("request"))
+            if(r.placeVersions.isNotEmpty()){
+                // No invented travel identity for a personal-library task. Use a sealed read-only source.
+                val f=File(dir,"places-$id.json").apply{writeBytes(wire(view.fields.values.flatten()))}
+                val item=source(f,f.name,"application/json",i=inputs.size)
+                inputs+=item.copy(meta=item.meta.copy(purpose=PLACE_SELECTION))
+            }
+        }else if(t==null)require(r.placeVersions.isEmpty()){staleScope}
         val target=t?.let{
             require(it.bookId==b&&dao.trip(b,it.activityId)==it&&(it.enabled||r.goal=="trip.setEnabled"))
             val p=readWork(it)
             val dates=r.dates
             require(dates.all{d->p.days.any{day->day.date==d}})
-            val nodes=p.nodes.filter{n->n.date in dates&&n.id in r.stops&&!n.system}
+            val nodes=r.selectedNodes(p)
             val orders=p.orders.filter{o->o.id in r.orders&&o.state!="CANCELLED"}
             require(orders.size==r.orders.size){"订单已变化，请重新选择 / 予約を選び直してください"}
-            val used=(nodes.mapNotNull{n->n.revision}+orders.mapNotNull{o->o.revision}).toSet()
-            val revisions=locations(it,listOf(p))
-            val limit=archive?.manifest?.scope?:r.scope.copy(fields=r.scope.fields+
-                revisions.filter{it.id !in used}.associate{it.id to emptySet<String>()})
+            val used=nodes.mapNotNull{n->n.revision}.toSet()+orders.flatMap{order->order.cloudVersions()}+r.placeVersions
+            val revisions=withPinned(b,locations(it,listOf(p)),r.placeVersions)
+            require(revisions.map{rev->rev.id}.containsAll(used)){staleScope}
+            val limit=archive?.manifest?.scope?.let{sentScope->revisions.masked(sentScope,sentScope.fields.keys)}?:revisions.masked(r.scope,used)
             val view=sharing(revisions,limit,Use.CLOUD,collect("context"))
+            view.requireSelected(r.placeVersions)
             inspectFiles(view)
             view.reviewInput(title,collect("title"))
             view.reviewInput(request,collect("request"))
@@ -196,7 +250,7 @@ suspend fun TravelRepository.outbound(context:Context,r:TravelRequest,files:List
             val sent=archive?.work?.nodes?.associate{n->n.id to n.title}.orEmpty()
             val selected=nodes.map{n->
                 val name=sent[n.id]?:view.title(n.title,n.revision,"#"+n.id.take(6))
-                TravelNode(n.id,n.date,name,n.time,n.minutes,p.locked(n)||n.fixed||n.id in protected||n.id in linked||n.order!=null)
+                TravelNode(n.id,n.date,name,n.time,n.minutes,n.system||p.locked(n)||n.fixed||n.id in protected||n.id in linked||n.order!=null)
             }
             if(r.goal=="ROUTE")require(nodes.size==2&&nodes[0].id==r.from&&nodes[1].id==r.to&&nodes[0] to nodes[1] in p.stops(nodes[0].date).pairs())
             // Only a private local value. It is never written to the context attachment.
@@ -206,7 +260,9 @@ suspend fun TravelRepository.outbound(context:Context,r:TravelRequest,files:List
                 if(r.goal in TravelRegistry.individual)selectedFacts(it,r.goal,r.authorized,r.events,view)else null,it.enabled,
                 orders.map{o->TravelOrder(o.id,view.title(o.title,o.revision,"#"+o.id.take(6)),o.date,o.confirmed||o.id in protected)})
         }
-        val actions=TravelRegistry.allowed(r.goal,r.mode,t==null)
+        // A request containing only references never grants edits to the existing itinerary.
+        val catalogueGoal=if(r.goal=="PLAN"&&t!=null&&r.placeVersions.isNotEmpty()&&r.dates.isEmpty())"PLACE" else r.goal
+        val actions=TravelRegistry.allowed(catalogueGoal,r.mode,t==null).filterNot{it=="booking.attach"&&r.orders.isEmpty()}
         val registry=TravelRegistry(actions)
         val instructions="yohaku-command-protocol-v1.md"
         val attachments=mutableListOf(generated(instructions,context.assets.open(instructions).use{it.readBytes()}),

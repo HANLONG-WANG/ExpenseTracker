@@ -107,7 +107,12 @@ suspend fun TravelRepository.version(t:Trip,id:String):Itinerary=db.withTransact
 }
 internal suspend fun TravelRepository.bind(t:Trip,p:Itinerary):Itinerary {
     val b=t.bookId
-    suspend fun rev(id:String?,old:String?)=id?.let{old?:requireNotNull(places.get(b,it)).currentRevisionId}
+    suspend fun rev(id:String?,old:String?)=id?.let{
+        if(old!=null)old else {
+            places.requireRoot(b,it)
+            requireNotNull(places.get(b,it)).currentRevisionId
+        }
+    }
     val orders=p.orders.map{o->o.copy(revision=rev(o.place,o.revision),segments=o.segments.map{s->
         s.copy(originRev=rev(s.origin,s.originRev),destinationRev=rev(s.destination,s.destinationRev))
     })}
@@ -119,7 +124,8 @@ internal suspend fun TravelRepository.bind(t:Trip,p:Itinerary):Itinerary {
     val nodes=p.nodes.map{n->
         val id=n.place?:return@map n
         val versions=revisions.getOrPut(id){places.revisions(b,id).first()}
-        val r=versions.first{n.revision==null||it.id==n.revision}
+        val revision=rev(id,n.revision)
+        val r=versions.first{it.id==revision}
         val photosHere=photos[id].orEmpty().map{it.id}
         require(n.photos.all{key->key in photosHere || images.any{it.id==key && it.activityId==t.activityId && it.kind in setOf("PHOTO","COVER")}})
         val area=n.area.ifBlank{areas.getOrPut(r.id){

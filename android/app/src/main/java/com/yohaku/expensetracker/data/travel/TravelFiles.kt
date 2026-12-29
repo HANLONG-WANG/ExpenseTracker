@@ -70,79 +70,87 @@ suspend fun stageIncoming(directory:File,id:String,sources:List<MediaSource>,tex
 }
 
 /** No file adoption occurs until the target and the request have both been rechecked. */
-suspend fun TravelRepository.adopt(input:Incoming,target:FileTarget,googleCredit:String?=null):List<Asset> = withContext(Dispatchers.IO) {
-    require(!input.backup&&input.packages.isEmpty())
-    val b=target.bookId
-    ledger.mediaWrites.withLock {
-        val created=mutableListOf<File>()
-        try {
-            db.withTransaction {
-                require(ledger.dao.book(b)!=null)
-                val prior=places.request(b,input.id)
-                if(prior.isNotEmpty())return@withTransaction prior
-                val t=target.activityId?.let{editableTrip(b,it)}
-                require(t?.tripUuid==target.tripUuid){"旅行已变更，请重新选择 / 旅が変わりました。選び直してください"}
-                target.placeId?.let{require(places.get(b,it)!=null)}
-                target.date?.let{LocalDate.parse(it)}
-                val cover=target.kind=="COVER"
-                if(cover)require(t!=null && input.files.singleOrNull()?.mime?.startsWith("image/")==true && input.text==null)
-                val assets=mutableListOf<Asset>()
-                suspend fun add(file:IncomingFile?,text:String?,id:String?) {
-                    val asset=Asset(b,fileId=id,text=text,activityId=t?.activityId,placeId=target.placeId,date=target.date,
-                        kind=target.kind,originalName=file?.name.orEmpty(),mime=file?.mime?:"text/plain",
-                        origin=if(googleCredit==null)"MATERIAL" else "GOOGLE_PLACES",uses=TravelProjection.uses(if(googleCredit==null)"MATERIAL" else "GOOGLE_PLACES"),attribution=googleCredit?:"USER",
-                        createdAt=ledger.clock.millis(),requestId=input.id,position=assets.size)
-                    places.attach(asset);assets+=asset
+suspend fun TravelRepository.adopt(input:Incoming,target:FileTarget,googleCredit:String?=null):List<Asset> =
+    withTravelFiles{adoptChecked(input,target,googleCredit,it)}
+
+// Hold the media lock across the entire transaction, including every selected
+// photo. A cancellation immediately after COMMIT must not delete published files.
+internal suspend fun <T> TravelRepository.withTravelFiles(block:suspend (MutableMap<File,Pair<String,String>>)->T):T =
+    withContext(Dispatchers.IO) {
+        ledger.mediaWrites.withLock {
+            val created=mutableMapOf<File,Pair<String,String>>()
+            try {
+                db.withTransaction { block(created) }
+            } catch(e:Throwable) {
+                withContext(NonCancellable) {
+                    for((dest,key) in created)if(places.request(key.first,key.second).isEmpty())check(dest.delete())
                 }
-                if(cover)places.assets(b,t!!.activityId).first().filter{it.kind=="COVER"}.forEach{old->
-                    places.remove(old)
-                    places.attach(old.copy(kind="PHOTO",rev=old.rev+1))
-                }
-                for(file in input.files) {
-                    require(file.path.length()==file.size && BackupArchive.sha256(file.path)==file.checksum)
-                    val matching=places.sameBytes(b,file.checksum,file.size)
-                    val existing=matching.firstOrNull{blob->
-                        val f=ledger.mediaFile(blob)
-                        f.isFile && f.length()==file.size && BackupArchive.sha256(f)==file.checksum
-                    }
-                    val blob=existing?:run {
-                        val id=uid()
-                        val missing=matching.firstOrNull{!ledger.mediaFile(it).exists()}
-                        val fresh=missing?:FileBlobEntity(b,id,"$b/$id",file.name,file.mime,file.size,file.checksum)
-                        val dest=ledger.mediaFile(fresh)
-                        dest.parentFile!!.mkdirs()
-                        // Keep the inbox retryable and publish only complete bytes, including repairs.
-                        check(!dest.exists())
-                        val temp=File.createTempFile("adopt-", ".part",dest.parentFile)
-                        try {
-                            file.path.copyTo(temp,overwrite=true)
-                            check(temp.length()==file.size && BackupArchive.sha256(temp)==file.checksum)
-                            check(temp.renameTo(dest))
-                            created+=dest
-                        } finally {temp.delete()}
-                        if(missing==null)ledger.dao.putFile(fresh)
-                        else dao.missing().find{it.bookId==b && it.fileId==missing.id}?.let{dao.clear(it)}
-                        fresh
-                    }
-                    add(file,null,blob.id)
-                }
-                input.text?.let{add(null,it,null)}
-                if(t!=null&&target.order!=null){
-                    val p=readWork(t)
-                    val old=p.orders.single{it.id==target.order&&it.state!="CANCELLED"}
-                    store(t,p.copy(orders=p.orders.map{if(it==old)it.copy(assets=old.assets+assets.map{v->v.id})else it}))
-                    touch(t.copy(planRev=t.planRev+1))
-                }else if(t!=null)touch(if(cover)t.copy(coverKind="PHOTO")else t)
-                assets
+                throw e
             }
-        } catch(e:Throwable) {
-            // Roll back only the paths this adoption moved. Leave the inbox retryable.
-            withContext(NonCancellable) {
-                if(places.request(b,input.id).isEmpty())for(dest in created)check(dest.delete())
-            }
-            throw e
         }
     }
+
+internal suspend fun TravelRepository.adoptChecked(input:Incoming,target:FileTarget,googleCredit:String?,
+    created:MutableMap<File,Pair<String,String>>):List<Asset>{
+    require(!input.backup&&input.packages.isEmpty())
+    val b=target.bookId
+    require(ledger.dao.book(b)!=null)
+    val prior=places.request(b,input.id)
+    if(prior.isNotEmpty())return prior
+    val t=target.activityId?.let{editableTrip(b,it)}
+    require(t?.tripUuid==target.tripUuid){"旅行已变更，请重新选择 / 旅が変わりました。選び直してください"}
+    target.placeId?.let{places.requireRoot(b,it);require(places.get(b,it)!=null)}
+    target.date?.let{LocalDate.parse(it)}
+    val cover=target.kind=="COVER"
+    if(cover)require(t!=null && input.files.singleOrNull()?.mime?.startsWith("image/")==true && input.text==null)
+    val assets=mutableListOf<Asset>()
+    suspend fun add(file:IncomingFile?,text:String?,id:String?) {
+        val asset=Asset(b,fileId=id,text=text,activityId=t?.activityId,placeId=target.placeId,date=target.date,
+            kind=target.kind,originalName=file?.name.orEmpty(),mime=file?.mime?:"text/plain",
+            origin=if(googleCredit==null)"MATERIAL" else "GOOGLE_PLACES",uses=TravelProjection.uses(if(googleCredit==null)"MATERIAL" else "GOOGLE_PLACES"),attribution=googleCredit?:"USER",
+            createdAt=ledger.clock.millis(),requestId=input.id,position=assets.size)
+        places.attach(asset);assets+=asset
+    }
+    if(cover)places.assets(b,t!!.activityId).first().filter{it.kind=="COVER"}.forEach{old->
+        places.remove(old)
+        places.attach(old.copy(kind="PHOTO",rev=old.rev+1))
+    }
+    for(file in input.files) {
+        require(file.path.length()==file.size && BackupArchive.sha256(file.path)==file.checksum)
+        val matching=places.sameBytes(b,file.checksum,file.size)
+        val existing=matching.firstOrNull{blob->
+            val f=ledger.mediaFile(blob)
+            f.isFile && f.length()==file.size && BackupArchive.sha256(f)==file.checksum
+        }
+        val blob=existing?:run {
+            val id=uid()
+            val missing=matching.firstOrNull{!ledger.mediaFile(it).exists()}
+            val fresh=missing?:FileBlobEntity(b,id,"$b/$id",file.name,file.mime,file.size,file.checksum)
+            val dest=ledger.mediaFile(fresh)
+            dest.parentFile!!.mkdirs()
+            // Keep the inbox retryable and publish only complete bytes, including repairs.
+            check(!dest.exists())
+            val temp=File.createTempFile("adopt-", ".part",dest.parentFile)
+            try {
+                file.path.copyTo(temp,overwrite=true)
+                check(temp.length()==file.size && BackupArchive.sha256(temp)==file.checksum)
+                check(temp.renameTo(dest))
+                created[dest]=b to input.id
+            } finally {temp.delete()}
+            if(missing==null)ledger.dao.putFile(fresh)
+            else dao.missing().find{it.bookId==b && it.fileId==missing.id}?.let{dao.clear(it)}
+            fresh
+        }
+        add(file,null,blob.id)
+    }
+    input.text?.let{add(null,it,null)}
+    if(t!=null&&target.order!=null){
+        val p=readWork(t)
+        val old=p.orders.single{it.id==target.order&&it.state!="CANCELLED"}
+        store(t,p.copy(orders=p.orders.map{if(it==old)it.copy(assets=old.assets+assets.map{v->v.id})else it}))
+        touch(t.copy(planRev=t.planRev+1))
+    }else if(t!=null)touch(if(cover)t.copy(coverKind="PHOTO")else t)
+    return assets
 }
 
 suspend fun TravelRepository.detach(asset:Asset) {

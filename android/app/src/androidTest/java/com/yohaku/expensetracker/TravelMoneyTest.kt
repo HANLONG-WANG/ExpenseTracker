@@ -352,6 +352,16 @@ class TravelMoneyTest {
         assertTrue(linked.bothDates().all{it.latitude==43.1 && it.branchPlaceId==places.last().id})
         assertTrue(linked.copy(merchantLocations=listOf(branch,branch.copy(id="other"))).bothDates().all{it.latitude==43.3})
         assertTrue(linked.copy(placeMerchants=emptyList(),eventPlaces=emptyList()).bothDates().all{it.latitude==null})
+        val old=places.last()
+        val merged=linked.copy(placeAliases=mapOf(old.id to "root"),placeMerchants=listOf(linked.placeMerchants.single().copy(placeId="root")))
+        fun BookSnapshot.foodPin(data:TripAccounts)=cashPoints(a,data,"PAID").single{it.costId==food.id}
+        assertEquals(43.196,merged.foodPin(accounts).latitude)
+        val revision=accounts.places.getValue(old.currentRevisionId)
+        val missing=accounts.copy(places=accounts.places+(revision.id to revision.copy(fields=PlaceFields("食堂"))))
+        assertEquals("root",merged.foodPin(missing).branchPlaceId)
+        val ambiguous=merged.copy(merchantLocations=listOf(branch,branch.copy(id="other")))
+        assertNull(ambiguous.foodPin(missing).branchPlaceId)
+        assertEquals(43.3,ambiguous.foodPin(missing).latitude)
     }
 
     @Test fun combinedPlanKeepsIndividualSharesAndRemainder()=runBlocking<Unit>{

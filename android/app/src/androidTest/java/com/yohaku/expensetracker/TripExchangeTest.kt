@@ -80,7 +80,10 @@ class TripExchangeTest {
             InstrumentationRegistry.getInstrumentation().context.assets.open("travel/returned.yohaku-trip").use{input->returned.outputStream().use{input.copyTo(it)}}
             val changed=TripArchive.read(returned,dir)
             assertEquals("11:30",changed.work.nodes.single{it.title=="海辺公園"}.time)
-            assertEquals("12:00",changed.work.nodes.last().time)
+            val supplied=File(dir,"input.yohaku-trip")
+            InstrumentationRegistry.getInstrumentation().context.assets.open("travel/journey.yohaku-trip").use{input->supplied.outputStream().use{input.copyTo(it)}}
+            val untouched=TripArchive.read(supplied,dir).work.nodes.single{it.title=="PRIVATE"}
+            assertEquals(untouched,changed.work.nodes.single{it.id==untouched.id})
             val image=changed.blobs.getValue(changed.assets.single().sha256)
             assertEquals("go.png",changed.assets.single().name)
             val picture=android.graphics.BitmapFactory.decodeFile(image.path)

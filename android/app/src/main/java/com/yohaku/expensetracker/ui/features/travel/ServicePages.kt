@@ -152,14 +152,44 @@ import com.yohaku.expensetracker.data.travel.transit.*
     }
 }
 
+private fun forecastKey(book:String,date:String,city:City?,revision:String?,zone:ZoneId)=
+    listOf(book,date,city?.id,city?.coordVersion,city?.rev,revision,zone).joinToString("/")
+
+@Composable internal fun PlanUi.cityForecast(city:City?,date:String):Forecast? {
+    val lat=city?.latE7?:return null
+    val permissions=city.coordUses.split(',')
+    if("WEATHER" !in permissions)return null
+    val context=LocalContext.current
+    val point=GeoPoint(lat/1e7,city.lngE7!!/1e7)
+    val id=forecastKey(t.bookId,date,city,null,ZoneId.of(city.zoneId))+"/"+permissions+"/"+point
+    val open=stack.value.any{it.substringBefore('|')=="weather"}
+    return key(id){
+        produceState<Forecast?>(null,open){
+            if(!open)value=withContext(Dispatchers.IO){ForecastCache(context,id).read()}
+        }.value
+    }
+}
+
+internal fun City.daySun(date:String):Daylight? {
+    val lat=latE7?:return null
+    if("SUN" !in coordUses.split(','))return null
+    return daylight(GeoPoint(lat/1e7,lngE7!!/1e7),LocalDate.parse(date),ZoneId.of(zoneId))
+}
+
+@Composable internal fun Forecast.skyLabel()=when(code){
+    0,1->word("晴","晴れ");2,3->word("多云","曇り");45,48->word("雾","霧")
+    in 71..77,85,86->word("雪","雪");in 51..67,in 80..82->word("雨","雨");in 95..99->word("雷雨","雷雨")
+    else->"—"
+}
+
 @Composable internal fun PlanUi.Weather(){
     val api=services()
-    val f=fields(date,editing=false){this["site"]=day.city?:cities.firstOrNull()?.id.orEmpty()}
+    val f=fields(date,editing=false){this["site"]=dayCity(day)?.id.orEmpty()}
     val all=scopedPlaces("")
     val city=cities.find{it.id==f["site"]}
     val place=all.find{it.place.id==f["site"]}
     val zone=ZoneId.of(city?.zoneId?:cities.find{it.id==place?.place?.cityId}?.zoneId?:day.zone)
-    val key=listOf(t.bookId,date,city?.id,city?.coordVersion,city?.rev,place?.place?.currentRevisionId,zone).joinToString("/")
+    val key=forecastKey(t.bookId,date,city,place?.place?.currentRevisionId,zone)
     val sources by remember(t.bookId){vm.travel.places.coords(t.bookId)}.collectAsStateWithLifecycle(emptyList())
     val source=sources.find{it.revisionId==place?.place?.currentRevisionId}
     val point=city?.latE7?.let{GeoPoint(it/1e7,city.lngE7!!/1e7)}?:place?.fields?.geo()
@@ -191,11 +221,7 @@ import com.yohaku.expensetracker.data.travel.transit.*
                 YText(date+" · "+zone.id,12,color=ink)
                 YText(location,theme.type.title,color=ink)
                 if(forecast!=null){
-                    val sky=when(forecast.code){
-                        0,1->word("晴","晴れ");2,3->word("多云","曇り");45,48->word("雾","霧")
-                        in 71..77,85,86->word("雪","雪");in 51..67,in 80..82->word("雨","雨");in 95..99->word("雷雨","雷雨")
-                        else->"—"
-                    }
+                    val sky=forecast.skyLabel()
                     YText(sky+"  "+(forecast.low?:"—")+"° / "+(forecast.high?:"—")+"°",19,color=ink,number=true)
                     YText(word("降水概率 ","降水確率 ")+(forecast.rain?.let{"$it%"}?:"—"),14,color=ink)
                 }

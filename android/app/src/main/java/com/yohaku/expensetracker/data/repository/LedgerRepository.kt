@@ -32,7 +32,10 @@ data class BookSnapshot(val book:BookEntity,val accounts:List<AccountEntity>,val
     /** Events whose latest save came from a template; remembered entry defaults skip them. */
     /** The latest save that may set entry defaults; null when none of a record's saves may. */
     val defaultSaveTimes:Map<String,Long?> = emptyMap(),val legacyDeferredFees:Map<DeferredFeePeriod,Long> = emptyMap(),val cardRules:List<FinancialRuleEntity> = emptyList(),val placeMerchants:List<com.yohaku.expensetracker.data.travel.PlaceMerchant> = emptyList(),
-    val sharedPayments:List<SharedPayment> = emptyList(), val ownerParts:List<OwnerPart> = emptyList(), val refundRules:List<RefundRule> = emptyList(), val refundShares:List<RefundShare> = emptyList()) {
+    val sharedPayments:List<SharedPayment> = emptyList(), val ownerParts:List<OwnerPart> = emptyList(), val refundRules:List<RefundRule> = emptyList(), val refundShares:List<RefundShare> = emptyList(),
+    val placeAliases:Map<String,String> = emptyMap()) {
+    // Current membership only. Historical coordinates and disclosures use the pinned revision.
+    fun placeRoot(id:String?)=placeAliases[id]?:id
     // Lookups are built once per snapshot; per-event scans over thousands of records made every screen quadratic.
     val visibleEvents by lazy{events.filter{it.deletedAt==null}}
     internal val eventById by lazy{events.associateBy{it.id}}
@@ -100,7 +103,7 @@ class LedgerRepository(val db:YohakuDatabase, val clock:Clock=DeviceClock(),val 
             g.drafts.singleOrNull()?.let{json.decodeFromString<EntryDraft>(it.json)},g.postings,g.settlements,g.transfers,g.expenseComponents,g.budgets,g.activities,g.features.singleOrNull(),g.eventActivities,g.recurrences,g.occurrences,g.activityBudgets,g.reserves,g.reserveUses,g.friends,
             g.participants.sortedWith(compareBy(ActivityParticipantEntity::activityId,ActivityParticipantEntity::position,ActivityParticipantEntity::friendId)),
             g.treats,g.allocations,g.analysisPreferences.singleOrNull(),g.merchants,g.merchantLocations,g.eventMerchants,dao.ledgerFiles(book.id),g.attachments,g.stagedMedia,g.receipts,g.receiptImages,g.contracts,g.repayments,g.repaymentAllocations,g.arrangements,g.billAdjustments,g.expectedIncomes,g.savedRevisions.groupBy{it.eventId}.mapValues{(_,rows)->rows.maxOf{it.timestamp}},g.templates.sortedWith(compareBy<EntryTemplateEntity>{it.sortOrder}.thenBy{it.createdAt}.thenBy{it.id}),eventPlaces=g.eventPlaces,cardRules=g.cardRules.withBillingBases().sortedBy{it.id},
-            placeMerchants=g.placeMerchants,
+            placeMerchants=g.placeMerchants,placeAliases=g.placeAliases.associate{it.oldId to it.canonicalId},
             sharedPayments=g.sharedPayments,ownerParts=g.ownerParts,refundRules=g.refundRules,refundShares=g.refundShares,
             defaultSaveTimes=g.savedRevisions.groupBy{it.eventId}.mapValues{(_,rows)->rows.filterNot{it.skipsDefaults}.maxOfOrNull{it.timestamp}},
             legacyDeferredFees=if(g.events.any{it.id in liveIds&&it.cardPaymentChoice=="DEFERRED"&&it.cardPaymentFeeMinor==null})

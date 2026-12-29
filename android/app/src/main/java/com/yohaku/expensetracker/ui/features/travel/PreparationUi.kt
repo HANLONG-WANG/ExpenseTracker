@@ -297,7 +297,7 @@ internal fun PlanUi.openEvent(e:JourneyEvent){
         if(granted)vm.execute{
             val list=calendar.backend.calendars()
             choices=list
-            if(selected.isBlank())selected=list.firstOrNull()?.first?.toString().orEmpty()
+            if(list.none{it.first.toString()==selected})selected=list.firstOrNull()?.first?.toString().orEmpty()
             alarms=calendar.bound(t).filter{it.base.lead!=null}.map{it.key}
         }
     }

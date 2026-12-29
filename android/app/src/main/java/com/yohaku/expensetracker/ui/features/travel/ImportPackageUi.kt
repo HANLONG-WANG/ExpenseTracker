@@ -232,6 +232,8 @@ import java.time.*
         val text=when{
             action!=null->travelActionLabel(action)+word(" · 我已核实上述事实与变更后果"," · 内容と変更の影響を確認しました")
             review.options.mode==ImportMode.LIBRARY->word("确认加入个人地点库","個人ライブラリに保存する")
+            review.localId==null||review.returnedPackage->word("已核对日期、费用和原件。原付款记录不会带入。导入不会付款或确认预订。",
+                "日付・費用・原本を確認しました。元の支払履歴は引き継がれず、支払いや予約確定も行いません。")
             else->word("已核对日期、费用和原件。导入不会付款或确认预订。","日付・費用・原本を確認。支払いや予約確定は行いません。")
         }
         if(review.nothingSelected)YText(word("没有选中的变更","変更が選択されていません"))

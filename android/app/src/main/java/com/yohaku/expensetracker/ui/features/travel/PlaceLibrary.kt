@@ -50,7 +50,7 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
     val b=s.book.id
     val a=trip?.activityId
     val dao=vm.travel.places
-    val library by remember(b){dao.library(b)}.collectAsStateWithLifecycle(emptyList())
+    val library by remember(b){dao.currentLibrary(b)}.collectAsStateWithLifecycle(emptyList())
     val favorites by remember(b,a){dao.favorites(b,a.orEmpty())}.collectAsStateWithLifecycle(emptyList())
     val cities by remember(b){vm.travel.dao.cities(b)}.collectAsStateWithLifecycle(emptyList())
     var pick by rememberSaveable{mutableStateOf(false)}
@@ -78,11 +78,13 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
     val scope=if(pick)"" else a.orEmpty()
     val tags by key(scope){remember(b,scope){dao.tags(b,scope)}.collectAsStateWithLifecycle(emptyList())}
     val showAll=trip==null||pick
-    val visits by remember(b,a,pick){dao.visited(b,if(showAll)null else a)}.collectAsStateWithLifecycle(emptyList())
+    val visits by remember(b,a,pick){dao.familyVisited(b,if(showAll)null else a)}.collectAsStateWithLifecycle(emptyList())
     val personal by remember(b){dao.assets(b,null)}.collectAsStateWithLifecycle(emptyList())
     val assets by remember(b,a){if(a==null)flowOf(emptyList())else dao.assets(b,a)}.collectAsStateWithLifecycle(emptyList())
-    val photos=remember(personal,assets,pick){(if(showAll)personal else assets+personal)
-        .filter{it.placeId!=null && it.mime.startsWith("image/")}.groupBy{it.placeId}}
+    val roots=s.placeAliases
+    LaunchedEffect(roots,detail){roots[detail]?.let{detail=it}}
+    val photos=remember(personal,assets,pick,roots){(if(showAll)personal else assets+personal)
+        .filter{it.placeId!=null && it.mime.startsWith("image/")}.groupBy{roots[it.placeId]?:it.placeId}}
     val favoritesById=favorites.associateBy{it.placeId}
     val grouped=tags.groupBy{it.placeId}
     val rows=library.filter{item->if(showAll)(item.place.state=="ARCHIVED")==archived && (item.place.state!="REFERENCE" || query.isNotBlank() || pick) else item.place.id in favoritesById}
@@ -131,6 +133,7 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
         }
         if(!multi) WholeChoices(Modifier.fillMaxWidth(),12.dp){
             YLink(travelText(R.string.travel_import),{importing=true})
+            if(!archived)CloudStart(vm,trip,trip?.target()?:FileTarget(b,kind="PLACE"),"cloud-places")
             YLink(word("搜索地点","スポット検索"),{search=true},Modifier.testTag("library-search"))
             YLink(word("商户分店","お店・支店"),{branch=true},Modifier.testTag("place-branch"))
             if(trip!=null)YLink(word("从个人库选择","個人から選択"),{pick=true;pickerGrid.requestScrollToItem(0)},Modifier.testTag("place-pick"))
@@ -162,6 +165,8 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
                     else action="include"
                 },Modifier.testTag("place-include"),primary=true,enabled=canApply,compact=true)
                 if(!pick){
+                    if(canApply&&!archived)CloudStart(vm,trip,trip?.target()?:FileTarget(b,kind="PLACE"),
+                        "cloud-saved",CloudSeed(versions=chosen.map{it.currentRevisionId}.toSet()))
                     YButton(word("分组","グループ"),{action="group"},Modifier.testTag("place-group"),enabled=canApply,compact=true)
                     if(!archived)YButton(word("移出","外す"),{action="remove"},enabled=canApply,danger=true,compact=true)
                 }
@@ -199,13 +204,16 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
     }
 }
 
-@Composable private fun PlaceDetail(s:BookSnapshot,vm:AppViewModel,trip:Trip?,item:PlaceItem,favorite:Favorite?,tags:List<PlaceTag>,close:()->Unit) {
-    val (p,f)=item
+@Composable internal fun PlaceDetail(s:BookSnapshot,vm:AppViewModel,trip:Trip?,item:PlaceItem,
+    favorite:Favorite?,tags:List<PlaceTag>,modal:Boolean=false,revision:String?=null,insertAfter:String?=null,close:()->Unit) {
+    val p=item.place
     val (b,id)=p
     val t=LocalYohaku.current
     val r=vm.travel
-    val versions by remember(id){r.places.revisions(b,id)}.collectAsStateWithLifecycle(emptyList())
-    val visits by remember(id){r.places.visits(b,id)}.collectAsStateWithLifecycle(emptyList())
+    val planner=LocalPlan.current?.takeIf{it.t.bookId==b && it.t.tripUuid==trip?.tripUuid}
+    val record=LocalPlaceRecord.current?:planner?.record
+    val versions by remember(b,id){r.places.familyVersions(b,id)}.collectAsStateWithLifecycle(emptyList())
+    val visits by remember(b,id){r.places.familyVisits(b,id)}.collectAsStateWithLifecycle(emptyList())
     val history=visits.filter{v->s.availableActivities.any{it.id==v.activityId}}
     val links=s.placeMerchants.filter{it.placeId==id}
     val pref=favorite?.preference?:p.preference
@@ -214,63 +222,94 @@ internal fun Trip.target(p:String?=null)=FileTarget(bookId,activityId,p,tripUuid
     var removal by remember{mutableStateOf<PlaceRemoval?>(null)}
     var event by remember{mutableStateOf<EventEntity?>(null)}
     var visit by remember{mutableStateOf<Visit?>(null)}
-    val selected=versions.find{it.id==p.currentRevisionId}
-    val sources by produceState<List<FieldSource>>(emptyList(),selected){if(selected!=null)value=r.places.sources(b,selected.id)}
+    var focus by rememberSaveable(b,id,revision){mutableStateOf(revision)}
+    var atVisit by rememberSaveable(b,id,revision){mutableStateOf<String?>(null)}
+    val selected=versions.find{it.id==(focus?:p.currentRevisionId)}?:return
+    val family=versions.map{it.placeId}.toSet()
+    val prior=history.find{it.activityId+"/"+it.id==atVisit}
+    val old=selected.id!=p.currentRevisionId
+    val sources by key(selected.id){produceState<List<FieldSource>>(emptyList()){value=r.places.sources(b,selected.id)}}
     val hide={sheet=""}
     val cities by remember(b){r.dao.cities(b)}.collectAsStateWithLifecycle(emptyList())
-    val scroll=rememberScrollState()
-    if(sheet!="personal")Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(pageContentPadding()).padding(bottom=36.dp),
-        verticalArrangement=Arrangement.spacedBy(13.dp)){
-        YPageHeader(word("地点详情","スポット詳細"),onBack=close){
-            YLink(if(favorite==null)word("编辑","編集")else word("本次偏好","今回の設定"),{sheet="edit"},Modifier.testTag("place-edit"))
+    val city=if(prior!=null)prior.cityId else selected.cityAtSameLocation(item)
+    val title=word("地点详情","スポット詳細")
+    @Composable fun action(){
+        when{
+            old || atVisit!=null->YLink(word("当前资料","現在の情報"),{focus=null;atVisit=null},Modifier.testTag("place-current"))
+            trip!=null && favorite==null->YLink(word("收藏","保存"),{vm.execute{r.addFavorites(b,trip.activityId,listOf(id))}},Modifier.testTag("place-favorite"))
+            else->YLink(if(favorite==null)word("编辑","編集")else word("本次偏好","今回の設定"),{sheet="edit"},Modifier.testTag("place-edit"))
         }
-        PlaceHero(vm,item,trip,cities.find{it.id==p.cityId},tags,selected,sources)
-        if(trip!=null)YButton(travelText(R.string.travel_visit),{sheet="visit"},Modifier.testTag("visit-add"),primary=true)
-        if(selected!=null)YText("v${selected.seq} · "+sources.map{if(it.origin=="USER")word("手填","手入力")else it.attribution}.distinct().joinToString(" · ")+
-            " · "+Instant.ofEpochMilli(selected.recordedAt).atZone(ZoneId.systemDefault()).toLocalDate(),t.type.label,color=t.muted)
+    }
+    @Composable fun content(){
+        prior?.let{YText(it.date+" · "+word("到访时的资料","訪問時の情報"),t.type.label,color=t.warm)}
+        PlaceHero(vm,item.copy(fields=selected.fields),trip,cities.find{it.id==city},selected,versions,sources,insertAfter)
+        CloudStart(vm,trip,trip?.target()?:FileTarget(b,kind="PLACE"),"cloud-place",CloudSeed(versions=setOf(selected.id)))
+        YText("v"+selected.seq+" · "+sources.map{if(it.origin=="USER")word("手填","手入力")else it.attribution}.distinct().joinToString(" · ")+
+            " · "+Instant.ofEpochMilli(selected.recordedAt).atZone(ZoneId.systemDefault()).toLocalDate(),t.type.label,Modifier.testTag("place-version-"+selected.id),color=t.muted)
+        if(planner!=null){
+            TravelSection("01",word("我的旅行","わたしの旅"))
+        }
+        LabelStrip(tags,true)
+        planner?.PlaceArrangements(family)
         val facts=listOfNotNull(
+            if(pref.liked)word("最喜欢","お気に入り")else null,
+            if(pref.priority>0)placePriority(pref.priority)else null,
             pref.estimate?.let{it.display()+if(pref.priceUnit=="PERSON")word(" / 人"," / 人")else ""},
-            pref.minutes?.let{word("$it 分钟","$it 分")},pref.reservation.ifBlank{null},
-            pref.note.ifBlank{null})
-        if(facts.isNotEmpty())Panel{facts.forEach{YText(it)}}
+            pref.minutes?.let{word("$it 分钟","$it 分")},pref.reservation.ifBlank{null})
+        if(facts.isNotEmpty())YText(facts.joinToString(" · "),t.type.label,color=t.muted)
+        if(favorite!=null && pref.note.isNotBlank())FactRow(word("旅行备注","今回のメモ"),pref.note)
+        if(p.preference.note.isNotBlank())FactRow(word("个人备注","個人メモ"),p.preference.note)
+        if(trip!=null){
+            if(favorite!=null){
+                if(old || atVisit!=null)YLink(word("本次偏好","今回の設定"),{sheet="edit"},Modifier.testTag("place-edit"))
+                YLink(word("移出本次收藏","今回のお気に入りから外す"),{sheet="unfavorite"},danger=true)
+            }else if(old || atVisit!=null)YLink(word("加入旅行收藏","旅に保存"),{vm.execute{r.addFavorites(b,trip.activityId,listOf(id))}},Modifier.testTag("place-favorite"))
+        }
         YList {
             if(trip!=null)YListRow(word("个人地点资料","個人の場所情報"),onClick={sheet="personal"})
-            YListRow(word("资料版本","情報の履歴"),value=versions.size.toString(),onClick={sheet="versions"})
-            YListRow(word("到访记录","訪問履歴"),value=history.size.toString(),onClick={sheet="history"})
+            YListRow(word("资料版本","情報の履歴"),Modifier.testTag("place-versions"),value=versions.size.toString(),onClick={sheet="versions"})
             YListRow(word("商户与消费","お店と支出"),value=links.size.toString(),onClick={sheet="merchant"})
             YListRow(travelText(R.string.travel_assets),Modifier.testTag("place-files"),onClick={sheet="files"})
+            if(planner!=null && !old)YListRow(word("分享地点","場所を共有"),onClick={planner.show("product","site:"+id)})
         }
-        if(favorite!=null)YLink(word("移出本次收藏","今回のお気に入りから外す"),{sheet="unfavorite"},danger=true)
-        else {
-            if(p.state=="ARCHIVED")YLink(word("恢复到个人库","個人ライブラリに戻す"),{vm.execute{r.unarchive(p)}})
+        TravelSection(if(trip!=null)"02" else "",word("到访记录","訪問履歴"))
+        if(trip!=null && selected.placeId==id)YButton(travelText(R.string.travel_visit),{sheet="visit"},Modifier.testTag("visit-add"),primary=true)
+        else if(history.isEmpty())YEmpty(word("还没有到访","訪問履歴はありません"),inline=true)
+        PlaceVisits(vm,s,planner,p,history,versions,cities,{v->
+            atVisit=v.activityId+"/"+v.id;focus=v.revisionId
+        },{visit=it},{e->if(record!=null)record(e)else event=e})
+        if(trip==null){
+            if(p.state!="SAVED")YLink(word("加入个人收藏","マイスポットに保存"),{vm.execute{r.unarchive(p)}})
             YLink(word("管理地点","場所を管理"),{vm.execute{removal=r.removal(p)}},danger=true)
+        }
+    }
+    key(focus,atVisit){
+        if(modal)TravelPage(title,close,action={action()}){content()}
+        else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pageContentPadding()).padding(bottom=36.dp),
+            verticalArrangement=Arrangement.spacedBy(13.dp)){
+            YPageHeader(title,onBack=close){action()}
+            content()
         }
     }
     when(sheet){
         "personal"->{
-            BackHandler{hide()}
-            val personal by remember(id){r.places.tags(b,"")}.collectAsStateWithLifecycle(emptyList())
-            PlaceDetail(s,vm,null,item,null,personal.filter{it.placeId==id},hide)
+            val personal by remember(b){r.places.tags(b,"")}.collectAsStateWithLifecycle(emptyList())
+            CompositionLocalProvider(LocalPlan provides null,LocalPlaceRecord provides record){
+                PlaceDetail(s,vm,null,item,null,personal.filter{it.placeId==id},modal=true,close=hide)
+            }
         }
         "files"->YSheet(travelText(R.string.travel_assets),hide){FileSection(vm,target)}
         "edit"->PlaceEditor(s,vm,trip,item,favorite,tags,null,null,hide){hide()}
-        "visit"->VisitEditor(vm,p,trip!!,versions,hide)
+        "visit"->VisitEditor(vm,p,trip!!,versions.filter{it.placeId==id},hide,selected.id)
         "versions"->YSheet(word("地点版本","場所の履歴"),hide) {
             versions.forEach{v->
                 Panel {
-                    YText("v${v.seq} · "+v.fields.name,t.type.section)
-                    v.fields.values().filterKeys{it!="name"}.values.forEach{YText(it)}
-                    YText(Instant.ofEpochMilli(v.recordedAt).atZone(ZoneId.systemDefault()).toLocalDate().toString(),t.type.label)
+                    YListRow("v"+v.seq+" · "+v.fields.name,Modifier.testTag("place-open-"+v.id),note=v.fields.address,
+                        status=Instant.ofEpochMilli(v.recordedAt).atZone(ZoneId.systemDefault()).toLocalDate().toString(),
+                        onClick={focus=v.id;atVisit=null;hide()})
+                    CloudStart(vm,trip,trip?.target()?:FileTarget(b,kind="PLACE"),
+                        "cloud-version-"+v.id,CloudSeed(versions=setOf(v.id)))
                 }
-            }
-        }
-        "history"->YSheet(word("到访记录","訪問履歴"),hide) {
-            if(history.isEmpty())YEmpty(word("还没有到访","訪問履歴はありません"),inline=true)
-            history.forEach{v->
-                val old=versions.find{it.id==v.revisionId}
-                YListRow(v.date,value=s.activities.find{it.id==v.activityId}?.name.orEmpty(),
-                    note=listOfNotNull(cities.find{it.id==v.cityId}?.displayName(),old?.fields?.name,old?.fields?.address,v.note).filter{it.isNotEmpty()}.joinToString(" · "),
-                    onClick=if(v.activityId==trip?.activityId)({visit=v})else null,arrow=v.activityId==trip?.activityId)
             }
         }
         "merchant"->YSheet(word("商户与消费","お店と支出"),hide){

@@ -103,7 +103,9 @@ internal suspend fun TravelRepository.planProposal(auth:TravelAuthorization,answ
     transfers:List<CloudTransferEntity>,options:ImportOptions):ImportReview=db.withTransaction{
     val ctx=auth.context
     val target=ctx.trip
-    val grant=TravelRegistry(ctx.allowedActions)
+    require(ctx.book_id==options.book&&target?.tripUuid==options.target?.tripUuid&&
+        (options.target==null||options.target.bookId==ctx.book_id&&options.target.activityId==target?.activityId))
+    val grant=TravelRegistry.forSubmission(ctx)
     val steps=edits.selected(requireNotNull(answer.plan))
     grant.validate(steps)
     require(steps.isNotEmpty()){"请选择要应用的项目 / 適用する項目を選んでください"}
@@ -164,7 +166,7 @@ internal suspend fun TravelRepository.planProposal(auth:TravelAuthorization,answ
     }else outputs.getValue(commandJson.decodeFromJsonElement<CommandRef>(v).ref)
     fun retain(key:String?):String?{
         if(key==null||key !in edits.keep)return null
-        val meta=auth.sources.single{it.sourceUid==key&&it.role=="SOURCE"&&it.purpose!=PLACE_CREDITS}
+        val meta=auth.sources.single{it.sourceUid==key&&it.role=="SOURCE"&&!it.placeOnly}
         val f=File(transfers.single{it.name==meta.name&&it.sha256==meta.sha256}.path)
         require(f.isFile&&f.length()==meta.bytes&&com.yohaku.expensetracker.data.cloud.sha256(f)==meta.sha256){"${meta.name} · 资料已变更，请重新补件 / 元の資料を再度追加してください"}
         if(kept.none{it.uid==key})kept+=TripAsset(key,meta.name,meta.mime,meta.bytes,meta.sha256,"TICKET",null,null,
@@ -185,7 +187,17 @@ internal suspend fun TravelRepository.planProposal(auth:TravelAuthorization,answ
         val quote=Quote(amount,count,perPerson,id=id("quote-$key"),createdAt=0).allocate(members,me)
         p=p.price(Cost(key,title,quote.copy(portions=quote.portions.map{it.copy(id=id("portion-$key"))}),id=id("cost-$key")),key)
     }
-    fun place(v:JsonElement?)=v?.let{key->require(key is JsonObject);locations.single{it.uid==resolve(key)}}
+    // Recheck the final edited selection. Resolve only disclosed revisions in this
+    // ledger. They are references, never imported places or undo-owned creations.
+    val versions=grant.placeVersions(steps,ctx)
+    val pinned=versions.chunked(400).flatMap{places.pinned(ctx.book_id,it)}.associateBy{it.id}
+    require(pinned.keys==versions){"原地点版本已失效，请重新办理 / 元の場所の版がありません。依頼し直してください"}
+    data class Site(val uid:String,val version:String)
+    fun place(key:JsonElement?):Site?=when(val ref=key.travelPlaceRef()){
+        null->null
+        is TravelPlaceRef.Submitted->pinned.getValue(ref.version).let{Site(it.placeId,it.id)}
+        is TravelPlaceRef.Created->locations.single{it.uid==outputs.getValue(ref.step.ref)}.let{Site(it.uid,it.version)}
+    }
     for(step in steps){
         val key=id(step.id)
         outputs[step.id]=key
@@ -356,5 +368,6 @@ internal suspend fun TravelRepository.planProposal(auth:TravelAuthorization,answ
     val permittedScope=scopeFor(pkg,options.copy(choices=edits.choices),current.trip,next,ids,mapOf(edition to p),null,notices,false,proposal=true)
     val filesDeclined=kept.map{it.uid}.toSet()-permittedScope.files
     val selected=checked.copy(plan=next.withoutFiles(filesDeclined))
-    ImportReview(pkg,options,local,selected,notices,ids,null,mapOf(edition to p),selected,newKey(),p.base,scope=permittedScope,priorReceipt=previous?.id)
+    ImportReview(pkg,options,local,selected,notices,ids,null,mapOf(edition to p),selected,newKey(),p.base,scope=permittedScope,priorReceipt=previous?.id,
+        placeRoots=pinned.values.map{it.placeId}.distinct().associateWith{places.canonical(ctx.book_id,it)})
 }

@@ -31,7 +31,8 @@ data class ImportOptions(val book:String,val mode:ImportMode,val target:Trip?=nu
 data class ImportReview internal constructor(val source:TripPackage,val options:ImportOptions,val before:TravelWork,
     val after:TravelWork,val differences:List<TravelDifference>,internal val ids:IdMap,internal val create:ActivityReview?,
     internal val mapped:Map<TripEdition,Itinerary>,internal val baseline:TravelWork,val batch:String,val targetCurrency:String,internal val operation:TravelOperation?=null,internal val resultId:String?=null,internal val selectionRevision:Int=0,internal val localId:String?=null,internal val returnedPackage:Boolean=false,
-    internal val scope:MergeScope?=null,internal val priorReceipt:String?=null,internal val unknown:Set<String> = emptySet()){
+    internal val scope:MergeScope?=null,internal val priorReceipt:String?=null,internal val unknown:Set<String> = emptySet(),
+    internal val placeRoots:Map<String,String> = emptyMap()){
     val nothingSelected get()=scope!=null&&options.mode==ImportMode.MERGE&&(differences.none{it.take&&!it.omitted}||
         before==after&&scope.places.isEmpty()&&scope.favorites.isEmpty()&&scope.files.isEmpty()&&scope.versions.isEmpty()&&scope.prior==scope.next)
 }
@@ -202,7 +203,8 @@ suspend fun TravelRepository.reviewImport(source:TripPackage,opt:ImportOptions,s
     next.checkGraph()
     val accepted=if(current==null||submitted!=null)next else merge.baseline.let{it.copy(plan=it.plan.withoutFiles(rejected))}
     ImportReview(source,opt,before,next,differences,mappings,create,mapped.mapValues{it.value.withoutFiles(rejected)},accepted,uid(),currency,
-        returnedPackage=submitted!=null,scope=scope,priorReceipt=previousRow?.id,unknown=merge.unknown)
+        returnedPackage=submitted!=null,scope=scope,priorReceipt=previousRow?.id,unknown=merge.unknown,
+        placeRoots=h.places.map{mappings.places.getValue(it.uid)}.distinct().associateWith{places.canonical(b,it)})
 }
 
 private suspend fun TravelRepository.installPlaces(t:Trip,review:ImportReview):Pair<List<String>,List<String>>{
@@ -236,10 +238,12 @@ private suspend fun TravelRepository.installPlaces(t:Trip,review:ImportReview):P
                 row.fields.filter{it.origin=="GOOGLE_PLACES"}.map{it.attribution}.distinct(),current=data["currentHours"].orEmpty())
             if(extra!=PlaceExtra())places.save(OnlineDetail(b,revision,planJson.encodeToString(extra)))
         }
-        if((review.scope==null||id in review.scope.favorites)&&active.favorite!=null&&review.options.mode!=ImportMode.ALTERNATIVE&&review.options.copy.favorites&&places.holders(b,p).none{it.activityId==a}){
-            places.save(Favorite(b,a,p,preference=active.favorite,updatedAt=now))
-            places.tag(Tags(active.tags,active.groups).rows(b,p,a))
-            favorites+=p
+        // Historical package revision keys still refer to p. Only current identity follows a merge.
+        val root=places.canonical(b,p)
+        if((review.scope==null||id in review.scope.favorites)&&active.favorite!=null&&review.options.mode!=ImportMode.ALTERNATIVE&&review.options.copy.favorites&&places.holders(b,root).none{it.activityId==a}){
+            places.save(Favorite(b,a,root,preference=active.favorite,updatedAt=now))
+            places.tag(Tags(active.tags,active.groups).rows(b,root,a))
+            favorites+=root
         }
     }
     return created to favorites
@@ -331,6 +335,8 @@ private suspend fun TravelRepository.writeImport(review:ImportReview,trial:Boole
                 onCommit(result.row)
                 return@withTransaction result.row
             }
+            require(review.placeRoots.all{(id,root)->places.canonical(b,id)==root}){
+                "地点已合并，请重新核对 / 場所が統合されました。再度ご確認ください"}
             val creation=review.create
             if(creation!=null)require(ledger.commitActivity(creation)){"${h.name} · 活动已变化，请重新核对 / シーンが変わりました。確認し直してください"}
             val a=creation?.activity?.id?:requireNotNull(opt.target).activityId
@@ -451,6 +457,7 @@ suspend fun TravelRepository.undoExchange(row:ExchangeRow) {
         batch.editions.forEach{(id,hash)->
             require(versions.any{it.id==id}&&digest(encoded(plans.load(b,a,id).decode()))==hash){conflict}
         }
+        require(batch.addedPlaces.none{places.hasAlias(b,it)}){conflict}
         if(batch.created){
             val s=ledger.snapshot(ledger.dao.book(b)!!).first()
             require(t.revision==batch.revision&&live==batch.after&&s.features?.activeActivityId!=a&&

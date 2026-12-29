@@ -218,6 +218,7 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
         }
         val note=remember(task){task.reviewNote()}
         if(note.isNotBlank())YText(note,modifier=Modifier.testTag("restore-user-note"))
+        grant?.libraryFields?.forEach{YText(it.labelWithSource())}
         grant?.context?.trip?.let{trip->
             YText((listOf(trip.name)+trip.days).joinToString(" · "))
             trip.nodes.forEach{YText(it.date+" · "+it.title)}
@@ -228,10 +229,11 @@ import com.yohaku.expensetracker.data.db.StatementBatchEntity
             val size=android.text.format.Formatter.formatFileSize(context,file.size)
             val source=sources.find{it.name==file.name}
             val label=when {
+                source?.purpose==PLACE_SELECTION->word("所选地点","選択した場所")
                 source?.purpose==PLACE_CREDITS->word("地点署名","場所の帰属表示")
                 source?.role=="TRIP"->word("旅行包","旅行ファイル")
                 source!=null->{
-                    val keys=sources.filter{it.role=="SOURCE"&&it.purpose!=PLACE_CREDITS}.map{it.containerUid?:it.sourceUid}.distinct()
+                    val keys=sources.filter{it.role=="SOURCE"&&!it.placeOnly}.map{it.containerUid?:it.sourceUid}.distinct()
                     val n=keys.indexOf(source.containerUid?:source.sourceUid)+1
                     word("资料 $n","資料 $n")+" · "+file.name.substringAfterLast('.').uppercase()+
                         (source.page?.let{" · P$it"}?:"")

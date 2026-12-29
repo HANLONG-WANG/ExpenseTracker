@@ -2,23 +2,25 @@
 
 旅行计划增量见[活动内的旅行交互稿](../design/travel/README.md)和[页面与开发任务对照](plans/travel-implementation-plan.md#coverage)。Android 对照与模拟器截图见[A 批](plans/travel-batch-a.md)、[B 批](plans/travel-batch-b.md)、[C 批](plans/travel-batch-c.md)、[D 批](plans/travel-batch-d.md)、[E 批](plans/travel-batch-e.md)、[F 批](plans/travel-batch-f.md)及[G 批跨页验收](plans/travel-batch-g.md)。G 批核对收藏、详情、地图及行程的下架标记，覆盖地图编辑与撤销、无坐标酒店入住退房及尾款退出。
 
-E 批的 `checklist / reminders / calendar` 对应 `PreparationUi.kt`，`home / widget` 对应 `TodayPanel.kt` 和 `journey_*.xml`。回顾、足迹、旧旅行、对照、费用报告、相册与复制对应 `Archive.kt`。沿用旅行的全屏页、独立主题操作面板和原活动菜单。组件以三份 RemoteViews 布局呈现，系统授权和桌面固定确认由 Android 负责。
+E 批的 `checklist / reminders / calendar` 对应 `PreparationUi.kt`。旅行设置的日历选择器支持未开启同步的可写本机日历，预览后逐项确认。`home / widget` 对应 `TodayPanel.kt` 和 `journey_*.xml`。回顾、足迹、旧旅行、对照、费用报告、相册与复制对应 `Archive.kt`。`prepareReport` 与 `tickets` 共用 `Wallet.kt` 的实际节省金额、缺价与待核状态。沿用旅行的全屏页、独立主题操作面板和原活动菜单。组件以三份 RemoteViews 布局呈现，系统授权和桌面固定确认由 Android 负责。
+
+F 批的 `day / booking / bookings / tickets / favorites / library` 及站点、路段和地点详情经 `CloudStart` 打开 `TravelComposer`。授权范围与参考地点分别核对，返回时保留来源页。领取时以获准的名称、地址等字段显示原地点引用。确认排期后在行程和地图查看原地点，撤销可恢复为未排收藏。票面原件只预选当前页。导入页 `ConfirmImport` 提示不带付款记录，领取校正 `TravelClaimUi` 按显示币种输入金额。
 
 | 原稿 | Android 实现与入口 |
 | --- | --- |
 | life、create、acOrdinary | ActivityScreens 与 ActivityForms，生活页创建或已有活动菜单开启，个人地点库与朋友并列 |
 | overview、menu、settings、home | TripOverview、TripForms、NativeApp 和 BottomNav，杂志通栏封面、手账贴纸相片、小物圆角相框。使用各主题的菜单、确认层与表单。行程、地图与加号共用当前日 |
-| plan、add、node、leg、day | NativeApp、PlanHost、PlanBoard、PlanEditing。单日、全程和未排收藏，共用时间推算与编辑核对。杂志用细线编号，手账用胶带纸卡，小物用圆角图章 |
-| optimize、alternatives、versions | VersionsUi 与 BranchChoices。行程当日菜单、总览及活动菜单进入，按当前版本、命名和自动版本比较。按字段查看并选择地点、时刻、移动、价格、顺序和移出冲突。恢复后仍可选择保留本机修改或采用原稿。改期后切换可按日历或天序核对，列出范围外的日期 |
+| plan、add、node、leg、day | NativeApp、PlanHost、PlanBoard、PlanEditing。单日、全程和未排收藏，共用时间推算与编辑核对。日标题下的缓存天气、当地日落可打开天气页，站点按地点版本显示已保存评分与来源。当日菜单与底部共用批量选择。窄屏单行提供取消、带数量的编辑和按所选站点办理。待安排横架末尾可打开旅行收藏。杂志用细线编号，手账用胶带纸卡，小物用圆角图章 |
+| optimize、alternatives、versions | VersionsUi 与 BranchChoices。优化比较包含候车与缓冲的耗时、抵达、步行和费用，按区域建议时列出待查方向。没有调整建议时说明可比较的范围或缺少的资料，最终核对后可撤销。行程当日菜单、总览及活动菜单进入，按当前版本、命名和自动版本比较。按字段查看并选择地点、时刻、移动、价格、顺序和移出冲突。恢复后仍可选择保留本机修改或采用原稿。改期后切换可按日历或天序核对，列出范围外的日期 |
 | bookings、booking、bkEdit、transport、stay | Bookings、BookingForms、TravelTicketCards。总览预订、加号、节点和路段进入。按日期分组，杂志用左图与深绿票头，手账用右侧贴纸和日期印章，小物用立体图标和暖色票套。底部固定编辑与出示 |
 | tickets、bkFile、bkOffline、ticket、pass | Wallet、TravelTicketCards、TicketDisplay 及 TravelFilesUi。下一张有效票复用订单的班次、住宿或预约主卡。酒店按杂志通栏照片、手账倾斜插图、小物暖色票套呈现。餐厅用餐具图标，门票使用各主题运河图。票面只取用户原件。总览票券、订单和行程直达同一份原件 |
-| map、nearby、search、placesInsert | MapBoard、RouteMap、TravelSearch。全程与选日、图层、列表与图钉、排序、附近试排和地点菜单。杂志编号与经纬网，手账横线与斜印，小物点阵与圆角徽章 |
+| map、nearby、search、placesInsert | MapBoard、RouteMap、TravelSearch。在线结果标出直线距离和查询时营业状态，目标时刻按地点时区判断。全程与选日、图层、列表与图钉、排序、附近试排和地点菜单。杂志编号与经纬网，手账横线与斜印，小物点阵与圆角徽章 |
 | usage、weather、leg | ServicePages、RoutePages。总览、设置和当日菜单进入，班表、天气与受限路线分开核对。城市插画、日照、晴雨方案和费用均按当日读取 |
 | external | ExternalMaps。个人地点、行程与订单详情按目的筛选字段，跳到外部应用或网页 |
 | money、mnPlan | MoneyBoard、PayForms。从费用、订单、票夹和安排进入。杂志用细线与环形金额比例，手账用印章和横向额度条，小物用旅行箱和暖色卡。支持分期、合付、声明核销和关联预留。EntryProjects 处理改额时的分摊确认，PayForms 区分原款移除与疑似重复，并提供更正声明的确认层。记账、关联和同行人分摊共用 ProjectShares 核对项目与余款。TripForms 可逐位指定朋友，确认层展示原实付与承担。按人查看和尾款共用成员身份。BenefitEditor 在指定项目时区分整笔剩余比例和指定金额。订单付款按付款人分流，分次带出余下份额，恢复和跨活动转入先预览。预订及票夹显示退款净额 |
 | 费用明细、按人、预算和消费地点 | TravelLedger、EntryProjects。按付款日、使用日、区域、地点或分类查看。消费图钉可进入对应消费。记录详情反查项目，记账保留原有账户与小票 |
 | 普通活动及旅行退款 | RefundBenefits、RefundForm、RecordDetail 和 ActivityScreens。按剩余份额或指定金额，确认时核对后续分配和朋友差额，旧退款显示待核 |
-| library、favorites、place、placesPin | PlaceLibrary、PlacePresentation 和 PlaceEditor，整页列表与详情，杂志编号大图和双栏、手账胶带照片、小物相框卡片。支持本机照片与类别占位、批量分组和收藏、分店、资料版本、按次选城市到访。在线地点接 OnlinePlace，手填与落针共用现有位置 |
+| library、favorites、place、placesPin | PlaceLibrary、PlacePresentation 和 PlaceEditor，整页列表与详情，杂志编号大图和双栏、手账胶带照片、小物相框卡片。支持本机照片与类别占位、批量分组和收藏、分店、资料版本、按次选城市到访。PlaceDetail 与 PlaceTripRows 共用于收藏、地图、行程、回顾、本机搜索及历史到访。按站次进入 StopEditor 或 NodeSheet，关联预订进入 OrderSheet，到访消费打开原流水与小票。OnlinePlace 与 MatchPanel 供手填及导入地点查找、确认关联、复用或合并，分店和各趟偏好逐项选择。重新选择原条目时可先查看旧关联，再确认另存。手填与落针共用现有位置 |
 | import、backup | TravelFilesUi、BackupScreen，分享和打开方式共用核对页，保留草稿与目标，原件保存与完整恢复分流。完整备份缺件确认、损坏附件按归属核验原件并修复。ImportPackageUi 核对单趟文件与合并冲突 |
 | 旅行办理、分享与导出 | TravelCloudUi、TravelClaimUi、ExchangeUi、ProductUi。整库恢复后的待传任务由 CloudScreens 与 TravelCloudUi 共用 TransferReview 核对站点、账户、用户要求和文件。旅行按资料编号、类型、页码标识选件，显示已核验的地名及署名，风险另行确认。月评可补回相同原件。资料选页、暂存、确认、结果校正和变更历史。单趟包与三种阅读版式分流。只读网页可离线预览和保存，公开链接未开放 |
 

@@ -2,6 +2,7 @@ package com.yohaku.expensetracker.ui.features.travel
 import androidx.compose.ui.graphics.RectangleShape
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -94,7 +95,8 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
     val theme=LocalYohaku.current
     val list=rememberLazyListState()
     var all by rememberSaveable{mutableStateOf(false)}
-    var multi by rememberSaveable{mutableStateOf(false)}
+    var multi by selecting
+    androidx.activity.compose.BackHandler(enabled=multi && stack.value.isEmpty() && review.value==null){clear()}
     var shelf by rememberSaveable{mutableStateOf(false)}
     var fold by rememberSaveable{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
@@ -133,7 +135,8 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
         }
     }
     var root by remember{mutableStateOf(Offset.Zero)}
-    Column(modifier.fillMaxWidth().padding(horizontal=14.dp).onGloballyPositioned{root=it.positionInWindow()}.pointerInput(t.tripUuid){
+    Column(modifier.fillMaxWidth().padding(horizontal=14.dp).onGloballyPositioned{root=it.positionInWindow()}.pointerInput(t.tripUuid,multi){
+        if(multi)return@pointerInput
         // Once a movable card is held, intercept the drag before the nested list scrolls.
         // Keep the gesture on the board so switching days may dispose the original row.
         awaitEachGesture {
@@ -191,28 +194,33 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
         if(map.compact)MapBoard(Modifier.fillMaxWidth().height(145.dp),true)
         LaunchedEffect(map.picked,map.compact){if(map.compact)map.picked?.let{id->val i=p.stops(date).indexOfFirst{it.id==id};if(i>=0)list.scrollToItem(i+1)}}
         if(shelf){
-            val pending=favorites.mapNotNull{place(it.placeId)}.filter{item->p.nodes.none{it.place==item.place.id && it.date.isNotBlank()}}
-            LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            val pending=favorites.filterNot{it.placeId in scheduled}.mapNotNull{place(it.placeId)}
+            LazyRow(Modifier.testTag("plan-pending"),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 items(pending,key={it.place.id}){item->
-                    Column(area(null,"fav:"+item.place.id).width(92.dp).clickable{propose{withPlace(draft(item),null)}}){
+                    Column(area(null,"fav:"+item.place.id).testTag("pending-"+item.place.id).width(92.dp).clickable{propose{withPlace(draft(item),null)}}){
                         PlaceImage(vm,photo(item.place.id),item.fields.category,Modifier.fillMaxWidth().height(51.dp))
                         YText(item.fields.name,13,maxLines=2)
                     }
                 }
                 items(p.nodes.filter{it.date.isBlank()}){n->YLink(n.title,{propose{p.transfer(setOf(n.id),date)}})}
-                item{YLink(word("旅行收藏","お気に入り"),{vm.navigate("places/"+t.bookId+"/"+t.activityId)},arrow=true)}
+                item("favorites"){
+                    // Give the arrow link a finite width for its weighted label in the horizontal list.
+                    YLink(word("旅行收藏","お気に入り"),{vm.navigate("places/"+t.bookId+"/"+t.activityId)},
+                        Modifier.width(IntrinsicSize.Max).testTag("plan-favorites"),arrow=true)
+                }
             }
         }
         val visible=if(all)p.days else listOf(day)
         val axis=(if(LocalDensity.current.fontScale>1.2f)82 else 74).dp
-        LazyColumn(Modifier.weight(1f).onGloballyPositioned{bounds=it.boundsInWindow()},state=list){
+        LazyColumn(Modifier.weight(1f).testTag("plan-timeline").onGloballyPositioned{bounds=it.boundsInWindow()},state=list){
             for(d in visible){
                 val calc=p.times(d.date)
                 item("head"+d.date){
                     Row(Modifier.fillMaxWidth().testTag(if(d==day)"plan-day" else "plan-day-"+d.date)
                         .clickable{ui.select(d.date);show("day")}.padding(vertical=7.dp),
                         horizontalArrangement=Arrangement.spacedBy(9.dp),verticalAlignment=Alignment.CenterVertically){
-                        val title=d.title.ifBlank{cities.find{it.id==d.city}?.displayName()?:cities.firstOrNull()?.displayName().orEmpty()}
+                        val title=d.title.ifBlank{dayCity(d)?.displayName()?:d.date}
                         val serial="DAY "+(p.days.indexOf(d)+1).toString().padStart(2,'0')
                         if(theme.id=="objects"){YText(title,20,Modifier.weight(1f),bold=true);Flag(serial,false)}
                         else {
@@ -224,6 +232,7 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
                         YIcon("more",Modifier.size(20.dp))
                     }
                     if(d.note.isNotBlank())YText(d.note,13,color=theme.muted)
+                    DayWeather(d)
                     Summary(calc,d.date)
                 }
                 val rows=calc.rows.filterNot{row->fold && p.facts.any{it.node==row.stop.id && it.departure!=null}}
@@ -267,9 +276,19 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(theme.line))
-        if(multi)FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            YLink(word("取消","キャンセル"),{multi=false;picked.value=emptyList()})
-            YButton(word("处理所选","選択を編集")+" · "+picked.value.size,{show("transfer","batch")},inline=true,enabled=picked.value.isNotEmpty())
+        if(multi)Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.SpaceBetween){
+            val compact=LocalConfiguration.current.screenWidthDp<360 || LocalDensity.current.fontScale>1.15f
+            val cancel=word("取消","キャンセル")
+            val dismiss=Modifier.testTag("plan-multi-cancel")
+            if(compact)YIconButton("close",cancel,{clear()},dismiss.size(48.dp))
+            else YLink(cancel,{clear()},dismiss)
+            val label=word("处理所选","選択を編集")+" · "+picked.value.size
+            val short=word("处理","編集")+" · "+picked.value.size
+            YButton(if(compact)short else label,{show("transfer","batch")},
+                Modifier.weight(1f,fill=false).testTag("plan-batch").semantics{if(compact)contentDescription=label},
+                inline=true,enabled=picked.value.isNotEmpty())
+            if(picked.value.isNotEmpty())CloudStart(vm,t,t.target(),"cloud-selected",p.cloudSeed(picked.value.toSet()))
         }else FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
             @Composable fun tool(icon:String,label:String,tag:String,action:()->Unit){
                 Row(Modifier.testTag(tag).heightIn(min=44.dp).clickable(role=Role.Button,onClick=action),
@@ -280,12 +299,46 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
             }
             tool("star",travelText(R.string.travel_unplaced),"plan-shelf"){shelf=!shelf}
             tool("list",word("方案","プラン"),"plan-alternatives"){show("alt")}
-            tool("check",travelText(R.string.travel_multi),"plan-multi"){multi=true}
+            tool("check",travelText(R.string.travel_multi),"plan-multi"){beginSelection()}
             if(p.facts.isNotEmpty())YLink(if(fold)word("展开完成项","完了を表示") else word("折叠完成项","完了を隠す"),{fold=!fold})
         }
     }
 }
 
+
+@Composable private fun PlanUi.DayWeather(d:DayPlan){
+    val city=dayCity(d)
+    val forecast=cityForecast(city,d.date)
+    val sun=remember(city,d.date){city?.daySun(d.date)}
+    val set=sun?.set?.plusSeconds(30)?.toLocalTime()?.withSecond(0)?.withNano(0)?.toString()
+    val sunset=when{
+        sun==null->word("日落待查","日没未確認")
+        set==null->word("当日无日落","日没なし")
+        else->word("日落约 ","日没約 ")+set
+    }
+    val summary=when{
+        forecast==null->word("预报待查","予報未確認")
+        now>=forecast.expires.toEpochMilli()->word("预报已过期","予報期限切れ")
+        else->forecast.skyLabel()+" "+(forecast.low?:"—")+"° / "+(forecast.high?:"—")+"° · Open-Meteo"
+    }
+    val theme=LocalYohaku.current
+    val frame=when(theme.id){
+        "journal"->Modifier.rotate(-.6f).background(Color(0x50f3c068),RoundedCornerShape(4.dp))
+        "objects"->Modifier.background(theme.soft,RoundedCornerShape(16.dp))
+        else->Modifier.drawBehind{drawLine(theme.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}
+    }
+    val action=travelText(R.string.travel_weather)
+    Row(Modifier.fillMaxWidth().testTag("plan-weather-"+d.date).then(frame).heightIn(min=44.dp)
+        .clickable(role=Role.Button,onClickLabel=action){select(d.date);show("weather")}
+        .padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        YIcon("cloud",Modifier.size(17.dp),theme.accent)
+        FlowRow(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            YText(summary,13,color=theme.ink)
+            YText(sunset,13,color=theme.accent,number=true)
+        }
+    }
+}
 
 @Composable private fun PlanUi.Summary(calc:Timeline,d:String){
     val ui=this
@@ -294,9 +347,9 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
     FlowRow(Modifier.fillMaxWidth().background(t.soft,RoundedCornerShape(if(t.id=="objects")16.dp else 0.dp))
         .clickable{ui.select(d);show("times")}.padding(9.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
         YText(word("${calc.rows.count{it.stop.geographic && !it.stop.system}} 站","${calc.rows.count{it.stop.geographic && !it.stop.system}} 件"))
-        val incomplete=calc.issues.any{it.code==Problem.UNKNOWN_MOVE}
-        YText(word("移动 ","移動 ")+if(incomplete && calc.ride==0)word("待查","未確認")
-            else calc.ride.toString()+word(" 分"," 分")+if(incomplete)" +" else "",number=true)
+        val incomplete=calc.issues.any{it.code==Problem.UNKNOWN_MOVE || it.code==Problem.UNKNOWN_TIMING}
+        YText(word("移动 ","移動 ")+if(incomplete && calc.routeMinutes==0)word("待查","未確認")
+            else calc.routeMinutes.toString()+word(" 分"," 分")+if(incomplete)" +" else "",number=true)
         if(!incomplete || calc.walking>0)YText(word("步行 ","徒歩 ")+calc.walking+word(" 分"," 分"),number=true)
         if(calc.distance>0)YText("${calc.distance} m"+if(calc.missingDistance)" +" else "",number=true)
         if(amount.points.isNotEmpty())YText(basisName(ui.t.budgetBasis)+" · "+cash(amount.total),number=true)
@@ -311,7 +364,9 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
     val selected=n.id in picked.value
     val image=place(n.place)
     val compact=LocalDensity.current.fontScale>1.2f || LocalConfiguration.current.screenWidthDp<340
-    val frame=Modifier.fillMaxWidth().testTag("plan-node-"+n.id).clickable(role=Role.Button,onClick=click)
+    val frame=Modifier.fillMaxWidth().testTag("plan-node-"+n.id)
+        .then(if(multi && !n.system)Modifier.toggleable(selected,role=Role.Checkbox){click()}
+            else Modifier.clickable(role=Role.Button,onClick=click))
     val time=r.begin?.clockAt(r.zone)?:"—"
     val end=r.finish?.clockAt(n.end?.zone?:r.zone)
     Row(frame,verticalAlignment=Alignment.Top){
@@ -345,7 +400,7 @@ private data class Target(val date:String,val id:String?=null,val tab:Boolean=fa
                 r.issues.filter{it.warning||it.code==Problem.GAP}.forEach{YText(problem(it),13,color=theme.warm)}
             }
         }else TripCard(Modifier.weight(1f),selected||n.order!=null){
-            ListingBadge(vm,t.bookId,n.place)
+            ListingBadge(vm,t.bookId,n.place,n.revision.takeIf{n.kind=="STOP" || n.kind=="RESERVATION"})
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 if(!compact && n.geographic){
                     val m=Modifier.size(if(theme.id=="objects")52.dp else 46.dp).clip(RoundedCornerShape(if(theme.id=="objects")14.dp else 2.dp))

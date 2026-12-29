@@ -8,9 +8,12 @@ fun Itinerary.covers(ticket:Ticket,use:UsePass):Boolean {
     val order=orders.find{o->o.active && o.segments.any{it.id==use.segment}}?:return false
     val leg=order.segments.first{it.id==use.segment}
     if(leg.state=="CANCELLED" || order.people.isNotEmpty() && use.member !in order.people)return false
+    return ticket.inPeriod(leg)
+}
+internal fun Ticket.inPeriod(leg:Segment):Boolean {
     val departure=leg.depart.instant
-    return listOfNotNull(ticket.start,ticket.activated).all{it.instant<=departure} &&
-        (ticket.end==null || departure<=ticket.end.instant)
+    return listOfNotNull(start,activated).all{it.instant<=departure} &&
+        (end==null || departure<=end.instant)
 }
 fun Itinerary.rides(ticket:Ticket)=ticket.uses.filter{covers(ticket,it)}
 fun Itinerary.saving(ticket:Ticket,future:Boolean):TravelPriceDelta? {

@@ -52,7 +52,7 @@ import kotlinx.coroutines.flow.flowOf
     }
 }
 
-@Composable private fun LabelStrip(labels:List<PlaceTag>,all:Boolean=false){
+@Composable internal fun LabelStrip(labels:List<PlaceTag>,all:Boolean=false){
     val t=LocalYohaku.current
     val list=if(all)labels else labels.take(3)
     if(list.isEmpty())return
@@ -136,13 +136,24 @@ import kotlinx.coroutines.flow.flowOf
     }
 }
 
-@Composable internal fun PlaceHero(vm:AppViewModel,item:PlaceItem,trip:Trip?,city:City?,tags:List<PlaceTag>,
-    version:PlaceRevision?,sources:List<FieldSource>,insertAfter:String?=null){
+@Composable internal fun PlaceHero(vm:AppViewModel,item:PlaceItem,trip:Trip?,city:City?,
+    version:PlaceRevision,versions:List<PlaceRevision>,sources:List<FieldSource>,insertAfter:String?=null){
     val (p,f)=item
     val t=LocalYohaku.current
     val personal by remember(p.id){vm.travel.places.assets(p.bookId,null)}.collectAsStateWithLifecycle(emptyList())
     val current by remember(p.id,trip){if(trip==null)flowOf(emptyList()) else vm.travel.places.assets(p.bookId,trip.activityId)}.collectAsStateWithLifecycle(emptyList())
-    val photos=(current+personal).filter{it.placeId==p.id && it.mime.startsWith("image/")}.distinctBy{it.fileId}
+    val planner=LocalPlan.current
+    val family=versions.map{it.placeId}.toSet()
+    val historical=version.id!=p.currentRevisionId
+    // A photo loaded after this revision was saved can still belong to its period.
+    // Do not use a later archive member's photos just because both now share a root.
+    val next=versions.firstOrNull{it.placeId==version.placeId && it.seq==version.seq+1}
+    val pinned=planner?.p?.nodes.orEmpty().filter{it.place==version.placeId && it.revision==version.id}.flatMap{it.photos}.toSet()
+    val photos=(current+personal).filter{asset->
+        asset.mime.startsWith("image/") && if(historical)asset.placeId==version.placeId &&
+            (asset.id in pinned || next==null || asset.createdAt<next.recordedAt)
+        else asset.placeId in family
+    }.distinctBy{it.fileId}
     var preview by remember{mutableStateOf<FileBlobEntity?>(null)}
     @Composable fun pictures(){
         if(photos.isEmpty())PlaceImage(vm,null,f.category,Modifier.fillMaxWidth().height(142.dp),true)
@@ -150,7 +161,7 @@ import kotlinx.coroutines.flow.flowOf
             items(photos,key={it.uid}){photo->
                 Column(Modifier.fillParentMaxWidth()){
                 val label=word("查看照片","写真を見る")
-                PlaceImage(vm,photo,f.category,Modifier.fillMaxWidth().height(177.dp).clickable(onClickLabel=label){
+                PlaceImage(vm,photo,f.category,Modifier.fillMaxWidth().height(177.dp).testTag("place-photo-"+photo.id).clickable(onClickLabel=label){
                     vm.execute{preview=vm.repository.dao.file(p.bookId,photo.fileId!!)}
                 },true)
                 if(photo.origin=="GOOGLE_PLACES")YText(photo.attribution,12)
@@ -183,28 +194,24 @@ import kotlinx.coroutines.flow.flowOf
             }
         }
     }
-    LabelStrip(tags,true)
-    val planner=LocalPlan.current
     var nearby by remember{mutableStateOf(false)}
-    if(version!=null){
-        MapActions(vm,Endpoint(f.name,p.id,version.id),trip=trip){
-            PlaceAction("place-nearby","search",word("搜附近","周辺"),f.geo()!=null){nearby=true}
-            for(key in listOf("website","phone")){
-                val phone=key=="phone"
-                val context=LocalContext.current
-                val active=sources.any{it.revisionId==version.id && it.fieldPath==key && "VIEWER" in it.uses.split(',')}
-                PlaceAction("place-action-"+key,if(phone)"phone" else "world",if(phone)word("电话","電話")else word("官网","公式"),active){
-                    openContact(vm,version,context,key)
-                }
+    MapActions(vm,Endpoint(f.name,version.placeId,version.id),trip=trip){
+        PlaceAction("place-nearby","search",word("搜附近","周辺"),f.geo()!=null){nearby=true}
+        for(key in listOf("website","phone")){
+            val phone=key=="phone"
+            val context=LocalContext.current
+            val active=sources.any{it.revisionId==version.id && it.fieldPath==key && "VIEWER" in it.uses.split(',')}
+            PlaceAction("place-action-"+key,if(phone)"phone" else "world",if(phone)word("电话","電話")else word("官网","公式"),active){
+                openContact(vm,version,context,key)
             }
         }
-        PlaceContacts(vm,version,sources)
-        if(nearby)(vm.state.value as? AppState.Ready)?.snapshot?.let{state->
-            SearchPage(vm,state,trip,f.geo(),{nearby=false},after=planner?.p?.nodes?.firstOrNull{it.place==p.id && it.date==planner.date}?.id)
-        }
+    }
+    PlaceContacts(vm,version,sources)
+    if(nearby)(vm.state.value as? AppState.Ready)?.snapshot?.let{state->
+        SearchPage(vm,state,trip,f.geo(),{nearby=false},initialRevision=version.id,after=planner?.p?.nodes?.firstOrNull{it.place==version.placeId && it.date==planner.date}?.id)
     }
     OnlinePlace(vm,item,version,trip,sources)
-    if(planner!=null)YButton(word("加入行程","旅程に追加")+" · "+planner.label(planner.date),{
+    if(planner!=null && p.id !in planner.aliases && !historical)YButton(word("加入行程","旅程に追加")+" · "+planner.label(planner.date),{
         planner.map.searchAfter=insertAfter;planner.show("insert",p.id)
     },Modifier.testTag("place-to-plan"),primary=true)
     if(f.address.isNotBlank())YText(f.address,t.type.body)

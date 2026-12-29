@@ -20,7 +20,7 @@ enum class Chapter(val zh:String,val ja:String){
 }
 data class PublicationChoice(val template:String,val ja:Boolean,val days:Set<String>,val items:Set<String>,val orders:Set<String>,
     val steps:List<Chapter>,val scope:TripScope=TripScope(),val cover:String?=null,val basis:String="GROUP",
-    val detail:Boolean=false,val purpose:Use=Use.PDF,val checks:Set<String> = emptySet(),val title:String="",val place:String?=null,val fares:Boolean=false,val rooms:Boolean=false,val mediaOrder:List<String> = emptyList())
+    val detail:Boolean=false,val purpose:Use=Use.PDF,val checks:Set<String> = emptySet(),val title:String="",val placeRevision:String?=null,val fares:Boolean=false,val rooms:Boolean=false,val mediaOrder:List<String> = emptyList())
 internal data class Panel(val type:String,val title:String,val key:String="",val detail:String="",val url:String?=null,
     val image:File?=null,val value:Float?=null,val page:Int=0)
 internal data class CoverNames(val title:String,val purpose:Use,val names:Map<String,List<String>>){
@@ -35,6 +35,20 @@ internal fun Itinerary.chosenOrders(c:PublicationChoice)=orders.filter{o->o.id i
         o.segments.any{it.depart.date in c.days||it.arrive.date in c.days})}
 internal fun Itinerary.chosenStops(c:PublicationChoice)=nodes.filter{it.date in c.days&&!it.system&&it.id in c.items&&
     (it.order==null||it.order in c.orders)}
+/** Membership can follow merges. A publication is limited to the exact revisions
+ * of the selected stops/orders, or a directly selected standalone revision. */
+internal fun Itinerary.publicationRevisions(c:PublicationChoice)=buildSet {
+    c.placeRevision?.let{add(it)}
+    for(n in chosenStops(c))n.revision?.let{add(it)}
+    for(o in chosenOrders(c)){
+        o.revision?.let{add(it)}
+        for(segment in o.segments){
+            if(segment.depart.date in c.days)segment.originRev?.let{add(it)}
+            if(segment.arrive.date in c.days)segment.destinationRev?.let{add(it)}
+        }
+    }
+}
+
 internal fun Itinerary.allowedAssets(c:PublicationChoice,rows:List<Asset>,trip:String):List<Asset>{
     val chosen=chosenStops(c)
     val orders=chosenOrders(c)
@@ -63,10 +77,9 @@ internal suspend fun TravelRepository.publication(context:Context,t:Trip,c:Publi
     val checks=dao.preparation(b,a)?.read()?:Preparation()
     val details=details(b,a)!!
     val locations=locations(t,listOf(p),true)
-    val used=p.chosenStops(c).mapNotNull{it.revision}+p.chosenOrders(c).flatMap{o->listOfNotNull(o.revision)+o.segments.flatMap{
-        listOfNotNull(it.originRev?.takeIf{_->it.depart.date in c.days},it.destinationRev?.takeIf{_->it.arrive.date in c.days})
-    }}
-    val masked=c.scope.copy(fields=c.scope.fields+locations.filter{it.id !in used&&it.placeId!=c.place}.associate{it.id to emptySet<String>()})
+    val used=p.publicationRevisions(c)
+    require(c.placeRevision==null || locations.any{it.id==c.placeRevision}){"地点版本已变化 / 場所の版が変わりました"}
+    val masked=c.scope.copy(fields=c.scope.fields+locations.filter{it.id !in used}.associate{it.id to emptySet<String>()})
     val view=sharing(locations,masked,c.purpose)
     val fields=view.fields
     fun tr(zh:String,ja:String)=if(c.ja)ja else zh
@@ -143,7 +156,7 @@ internal suspend fun TravelRepository.publication(context:Context,t:Trip,c:Publi
                 add(d.date,kind="sub")
                 path.forEachIndexed{i,n->add(stopTitle(n),"${i+1}",kind="route")}
             }
-            Chapter.PLACE,Chapter.MAP->for(rev in (stops.mapNotNull{it.revision}+orders.mapNotNull{it.revision}+locations.filter{it.placeId==c.place}.map{it.id}).distinct()){
+            Chapter.PLACE,Chapter.MAP->for(rev in (stops.mapNotNull{it.revision}+orders.mapNotNull{it.revision}+listOfNotNull(c.placeRevision)).distinct()){
                 val entries=fields[rev].orEmpty().sortedBy{if(it.path=="name")0 else 1}
                 if(entries.isEmpty())continue
                 if(entries.any{it.sensitive})risks+=Chapter.PLACE.label()

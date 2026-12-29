@@ -26,7 +26,8 @@ private fun PlanUi.payDraft(c:Cost,part:Portion,n:Long):EntryDraft {
     val code=Currency.valueOf(requireNotNull(c.amount).currency)
     val node=p.nodes.find{it.id==c.target}
     val order=p.orders.find{it.id==c.target}
-    val merchant=s.placeMerchants.singleOrNull{it.placeId==(node?.place?:order?.place)}?.merchantId
+    val root=s.placeRoot(node?.place?:order?.place)
+    val merchant=s.placeMerchants.singleOrNull{it.placeId==root}?.merchantId
     val account=p.tickets.find{it.id==c.target&&it.type=="IC"}?.account
     val date=part.paidDate?.takeIf{state.accounts.coverage(part).unbooked>0}?:LocalDate.now(vm.repository.clock.withZone(ZoneId.of(t.defaultZone))).toString()
     val d=s.newEntryDraft(EntryKind.EXPENSE,date,t.activityId,merchantId=merchant,accountId=account,categoryId=c.category)

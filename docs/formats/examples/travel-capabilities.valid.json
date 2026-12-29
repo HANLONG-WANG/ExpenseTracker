@@ -1,5 +1,5 @@
 {
-    "catalogDigest": "0ea955558ba0510328d38143059ffad6793b0c8a03142b9eca88863eafc4208e",
+    "catalogDigest": "8430277c6892e6c45e9a4584a69a9f2af6aadffcee762228f4ba6a29623a7639",
     "commands": [
         {
             "comparisonFields": [
@@ -1248,7 +1248,7 @@
                 "RISK"
             ],
             "defaults": "No payment, notification, booking or calendar action.",
-            "description": "Insert an item or edit an unlocked selected uid. For time-only edits echo the exact submitted title, including placeholders. Never infer a hidden title.",
+            "description": "Insert an item or edit an unlocked selected uid. For time-only edits echo the exact submitted title, including placeholders. Never infer a hidden title. For a selected place set place to its trip.fields[].version string. This links the version without creating or editing a place.",
             "example": {
                 "date": "2030-02-10",
                 "dayNumber": null,
@@ -1306,7 +1306,9 @@
                             {
                                 "type": "null"
                             }
-                        ]
+                        ],
+                        "description": "Use the exact version string of a disclosed place, or a preceding place.save output. Never send a place ID.",
+                        "x-travel-version": "trip.fields[].version"
                     },
                     "time": {
                         "anyOf": [
@@ -1419,7 +1421,7 @@
                 "RISK"
             ],
             "defaults": "No payment, notification, booking or calendar action.",
-            "description": "Candidate stay, transport or reservation. Supply both endpoints and local zones.",
+            "description": "Candidate stay, transport or reservation. Supply both endpoints and local zones. For a selected place set place to its trip.fields[].version string. This links the version without creating or editing a place.",
             "example": {
                 "address": "",
                 "cancelBy": null,
@@ -1544,7 +1546,9 @@
                             {
                                 "type": "null"
                             }
-                        ]
+                        ],
+                        "description": "Use the exact version string of a disclosed place, or a preceding place.save output. Never send a place ID.",
+                        "x-travel-version": "trip.fields[].version"
                     },
                     "reference": {
                         "type": "string"

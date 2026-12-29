@@ -8,6 +8,25 @@ data class PlaceItem(@Embedded val place:Place,@Embedded val fields:PlaceFields)
 
 data class TravelCounts(val trips:Int,val places:Int,val assets:Int)
 @Dao interface PlaceDao {
+    @Query("SELECT * FROM travel_place_alias WHERE bookId=:b")
+    fun aliases(b:String):Flow<List<PlaceAlias>>
+    @Query("SELECT canonicalId FROM travel_place_alias WHERE bookId=:b AND oldId=:id")
+    suspend fun alias(b:String,id:String):String?
+    @Query("SELECT EXISTS(SELECT 1 FROM travel_place_alias WHERE bookId=:b AND (oldId=:id OR canonicalId=:id))")
+    suspend fun hasAlias(b:String,id:String):Boolean
+    @Query("UPDATE travel_place_alias SET canonicalId=:root WHERE bookId=:b AND canonicalId=:old")
+    suspend fun retarget(b:String,old:String,root:String)
+    @Insert suspend fun alias(row:PlaceAlias)
+    @Query("SELECT * FROM trip_visit WHERE bookId=:b AND (placeId=:root OR placeId IN (SELECT oldId FROM travel_place_alias WHERE bookId=:b AND canonicalId=:root)) ORDER BY date DESC,confirmedAt DESC")
+    fun familyVisits(b:String,root:String):Flow<List<Visit>>
+    @Query("SELECT * FROM travel_place_revision WHERE bookId=:b AND (placeId=:root OR placeId IN (SELECT oldId FROM travel_place_alias WHERE bookId=:b AND canonicalId=:root)) ORDER BY recordedAt DESC,seq DESC")
+    fun familyVersions(b:String,root:String):Flow<List<PlaceRevision>>
+    @Query("SELECT DISTINCT COALESCE(a.canonicalId,v.placeId) FROM trip_visit v LEFT JOIN travel_place_alias a ON v.bookId=a.bookId AND v.placeId=a.oldId WHERE v.bookId=:b AND (:trip IS NULL OR v.activityId=:trip)")
+    fun familyVisited(b:String,trip:String?):Flow<List<String>>
+    @Query("SELECT * FROM travel_tag WHERE bookId=:b AND placeId=:p ORDER BY scope,kind,normalized")
+    suspend fun allTags(b:String,p:String):List<PlaceTag>
+    @Query("SELECT * FROM travel_listing WHERE bookId=:b AND externalId=:external AND activeId IS NULL ORDER BY placeId,generation")
+    suspend fun former(b:String,external:String):List<Listing>
     @Upsert suspend fun save(listing:Listing)
     @Upsert suspend fun save(detail:OnlineDetail)
     @Query("SELECT * FROM travel_listing WHERE bookId=:b AND activePlace=:p") suspend fun listing(b:String,p:String):Listing?
@@ -22,7 +41,11 @@ data class TravelCounts(val trips:Int,val places:Int,val assets:Int)
     suspend fun bookCounts(b:String):TravelCounts
     @Query("""SELECT p.*,r.name,r.localName,r.category,r.address,r.latE7,r.lngE7,r.phone,r.website,r.mapUri,r.hours,r.closed,r.guide
         FROM travel_place p JOIN travel_place_revision r ON p.bookId=r.bookId AND p.id=r.placeId AND p.currentRevisionId=r.id
-        WHERE p.bookId=:b ORDER BY p.updatedAt DESC""") fun library(b:String):Flow<List<PlaceItem>>
+        WHERE p.bookId=:b AND (:historical OR NOT EXISTS(SELECT 1 FROM travel_place_alias a
+        WHERE a.bookId=p.bookId AND a.oldId=p.id)) ORDER BY p.updatedAt DESC""")
+    fun library(b:String,historical:Boolean=true):Flow<List<PlaceItem>>
+    @Query("SELECT COALESCE(MAX(seq),0)+1 FROM travel_place_revision WHERE bookId=:b AND placeId=:p")
+    suspend fun nextSeq(b:String,p:String):Int
     @Query("SELECT * FROM travel_place WHERE bookId=:b AND id=:id") suspend fun get(b:String,id:String):Place?
     @Upsert suspend fun save(place:Place)
     @Upsert suspend fun save(link:FacilityLink)
@@ -53,6 +76,8 @@ data class TravelCounts(val trips:Int,val places:Int,val assets:Int)
     @Insert suspend fun visit(visit:Visit)
     @Delete suspend fun remove(visit:Visit)
     @Query("SELECT * FROM travel_asset WHERE bookId=:b AND activityId IS :a ORDER BY createdAt DESC,position") fun assets(b:String,a:String?):Flow<List<Asset>>
+    @Query("SELECT * FROM travel_asset WHERE bookId=:b AND (placeId=:root OR placeId IN (SELECT oldId FROM travel_place_alias WHERE bookId=:b AND canonicalId=:root))")
+    suspend fun familyAssets(b:String,root:String):List<Asset>
     @Query("SELECT * FROM travel_asset WHERE bookId=:b AND placeId=:p") suspend fun placeAssets(b:String,p:String):List<Asset>
     @Query("SELECT * FROM travel_asset WHERE bookId=:b AND fileId=:file") suspend fun fileHolders(b:String,file:String):List<Asset>
     @Query("SELECT * FROM travel_asset WHERE bookId=:b AND requestId=:request ORDER BY position") suspend fun request(b:String,request:String):List<Asset>

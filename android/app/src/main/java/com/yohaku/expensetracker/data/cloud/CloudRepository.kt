@@ -304,7 +304,7 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
         val profile=types.travelProfile(c.mode,emptyList())
         require(upload.files.all{it.meta.role in profile.supportedInputKinds&&
             (it.meta.role!="TRIP"||it.meta.bytes<=profile.maxResultBytes)}){"文件超出工作台能力 / 依頼の上限を超えています"}
-        val auth=TravelAuthorization(c,upload.baseline,c.sources,profile,upload.packageScope,upload.creditText())
+        val auth=TravelAuthorization(c,upload.baseline,c.sources,profile,upload.packageScope,upload.creditText(),upload.libraryFields())
         return prepare(c.book_id,"general",upload.title,upload.request,taskContext=header,purpose="travel",travel=auth,authorizedOrigin=connection.baseUrl){id,dir->
             travelCopies(id,dir,upload.files).also{types.travelProfile(c.mode,it)}
         }
@@ -608,6 +608,10 @@ class CloudRepository(private val context:Context, private val ledger:LedgerRepo
             val sub=requireNotNull(travelDao.latest(task.localId)){reason}
             val auth=sub.auth()
             val c=auth.context
+            auth.sources.singleOrNull{it.purpose==PLACE_SELECTION}?.let{selection->
+                require(c.trip==null&&c.goal=="LIBRARY"&&selection in c.sources&&
+                    auth.libraryFields.isNotEmpty()&&digest(encoded(auth.libraryFields))==selection.sha256){reason}
+            }
             if(task.reviewUpload && auth.requiresGoogleReview){
                 require(googleAccepted){reason}
                 require(verifiedCredits(task,files,auth).values.none{it==null}){reason}

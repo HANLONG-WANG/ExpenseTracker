@@ -23,7 +23,7 @@ import java.net.*
 class TripCloudTest {
     private val context get()=InstrumentationRegistry.getInstrumentation().targetContext
     private val out get()=File(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?:context.cacheDir.path,"travel-f-wire").apply{mkdirs()}
-    class Desk(val remoteId:String="synthetic"):CloudCredentials{
+    class Desk(val remoteId:String="synthetic",val fixture:TravelSeal?=null):CloudCredentials{
         private val config=CloudConnectionConfig("test","https://travel.invalid","fixture","fixture","OAI-Sites-Authorization",1)
         override val connection=MutableStateFlow<CloudConnectionInfo?>(CloudConnectionInfo(config.baseUrl,config.id,1,true,false))
         override suspend fun credentials()=config
@@ -51,8 +51,8 @@ class TripCloudTest {
                         "tasks"->{remote=remote.copy(context=commandJson.parseToJsonElement(body.toString("UTF-8")).jsonObject["context"]!!.jsonObject);encoded(remote)}
                         "files"->{
                             if(stop&&remote.files.size==3)throw IOException("interrupted")
-                            val key="input"+remote.files.size
                             val name=URLDecoder.decode(url.query.substringAfter('='),"UTF-8")
+                            val key=fixture?.files?.single{it.name==name}?.fileId?:"input"+remote.files.size
                             check(remote.files.none{it.name==name})
                             files[key]=body.toByteArray()
                             val f=CloudFile(key,"input",name,body.size().toLong(),getRequestProperty("X-Content-SHA256")!!,getRequestProperty("Content-Type"))
@@ -90,8 +90,8 @@ class TripCloudTest {
             override fun getOutputStream()=body
             override fun getInputStream()=response.inputStream()
         }}
-        fun ready(answer:TravelAnswer){
-            val bytes=wire(answer)
+        fun ready(answer:TravelAnswer)=ready(wire(answer))
+        fun ready(bytes:ByteArray){
             val file=CloudFile("json","result","travel-result.json",bytes.size.toLong(),com.yohaku.expensetracker.data.command.sha256(bytes.decodeToString()))
             files[file.id]=bytes
             remote=remote.copy(status="ready",files=remote.files+file,results=listOf(CloudResult("r1",1,remote.inputRevision,file.id,"ready",false,CloudValidation(emptyList(),emptyList()))))
@@ -349,7 +349,7 @@ class TripCloudTest {
             val oldRoute=Move(n.id,cafe.id,mode="BUS",minutes=10)
             val cost=Cost(oldRoute.id,"バス",Quote(TravelPrice(1200,"JPY")).allocate(listOf(repo.dao.members(b,a).first().id),repo.dao.members(b,a).first().id))
             check(repo.applyPlan(repo.previewPlan(beforeEdit,beforeEdit.plan.insert(cafe).insert(remove).insert(locked).withMove(oldRoute).price(cost,oldRoute.id))))
-            val packet=repo.outbound(context,req.copy(target=repo.state(b,a).trip,mode="PACKAGE",
+            val packet=repo.outbound(context,req.copy(target=repo.state(b,a).trip,mode="PACKAGE",placeVersions=setOf(station.currentRevisionId),
                 dates=setOf(date,other.date),stops=setOf(n.id,cafe.id,remove.id,locked.id,other.id),
                 scope=TripScope(assets=setOf(proof.id),originalsConfirmed=true)),emptyList(),File(dir,"package").apply{mkdirs()})
             for((key,u) in listOf("package" to packet,"plan" to upload)){

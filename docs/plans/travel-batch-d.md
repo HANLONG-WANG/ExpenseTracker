@@ -172,3 +172,27 @@ Room 60 的两张新表随地点和资料版本级联。旧活动命令不改地
 - 订单首次补寄存或取件时，新增站只从同订单、同地点、同一已绑定版本的原有非系统站点继承唯一明确的区域。既有站点优先保留自己的区域。冲突、换地点或换版本时不继承旧值。未改费用、账务关联、日期或数据库。核对根及 Android README，原说明仍适用。工作台协议和上传内容未变，交接包 37 份摘要一致。
 - `/tmp/yohaku-n1/before-fix.xml` 复现两个新增行李站区域均为空。修复后 `unit.xml` 记录新增行李站和跨夜交通端点测试 2/2，覆盖区域冲突、换版与换地点。扩展 `prepaidStayKeepsAreaThroughOrderEdit`，保留原两晚例子的改城市、调整其他站、更新营业时间和备注编辑，再首次增加 02-08 11:00 寄存及 02-10 14:00 取件。核对两站均使用原小樽区域及原版本，付款关联不变。按区域、使用日与付款日均保留小樽 ¥7,200，住宿每晚 ¥3,500，店 ¥200，无札幌或无地点分组。
 - `stay.log` 与 `stay.xml` 仅跑上述流程，`looks=all visual=true`。查看 stay 目录中日文三主题 24 张图及 windows.txt，384dp、字号 1.0。订单变更走应用保存接口，消费地图走实际界面。未单独操作行李表单、重跑窄屏或测试真实服务。全新隔离包后缀 `.tripdn192de3e8`，仅合成数据。自动启动报 SIGSEGV，改用主机 GPU 启动并绑定。before.txt 与 after.txt 各 20 项，逐字一致。未更改设备设置、权限、输入法或手写笔。仅关闭本轮启动的模拟器，保存快照后日志报 `stop: Not implemented`，退出码 0。离线串行 Gradle 已结束，未停守护进程。无提交、推送或发布。
+
+## 全局首审回修 · M5、N4（2026-12-29）
+
+以 `cd73f76f` 加工作区已有回修为底。先在原实现运行临时探针 `BeforePlaceMatchTest.unmatchedSaveMakesTwoPlaces`，确认收藏同一合成条目出现两条记录、手填原件仍无绑定，随后移除探针。
+
+- **关联与合并**　手填、单趟包和办理保存的地点共用详情入口。搜索只读，核对详情后选择字段，保留个人编号和未替换字段的来源。已占用条目可复用或确认合并，近邻和同名只提示。离线合并遇到唯一已关联地点时在核对页标明保留它。冲突分店、城市、个人及每趟偏好分别选择。提交事务重读归属、历史、分店和依赖，失败回滚地点和新照片。未选安排、旧修订、到访、订单、付款和原件仍认原编号。仅勾选的可变未来站次改位置，接驳需重核。无可证实开始时刻的当天站次也保留。
+- **版本与费用**　Room 62 → 63 自动生成的 `63.json` 与 62 逐表比较，原 128 表无差异，仅增 `travel_place_alias`。同账本复合外键，旧地点归档，转指保留根。完整备份保留映射，恢复核对环、链和旧地点活引用，不增加单趟包字段或办理权限。旧包再导入保留原修订配对，当前收藏指向根，已合并地点阻止破坏性撤销。在线结果按本次中心算直线距离，区分查询时营业、指定时刻特殊/常规时段与待查。缺时区、夏令时歧义等不猜。选择营业时段才追加 Enterprise 时段字段，搜索和补全先核指定中心的授权。未触发真实渠道。
+- **验证**　离线串行 Gradle，旅行单测 5 组 28 项通过。隔离包 `.tripdglobal5168ce2`，Android 16 仪器回归 26/26，含磁盘库 55、62 升级，完整备份提取、恢复再打开，整账本清理和外键检查，合成付款、预订与锁定、双趟偏好、同商户两分店、照片失败回滚、真实单趟包写读及重导、办理 `place.save` 试算与合并后撤销、旧活动命令两项、授权、工作台来回件和下架迁址。工作台交接包清单 72/72 摘要一致，Node 22.23.4 离线合同 26/26。真实 Google、密钥、计费、外部网关、OAuth 和个人资料均未使用或验证。
+- **视觉**　`TravelMapFlowTest.matchAndReview`，`looks=all visual=true`，用 TravelTestActivity 校验主窗和弹窗。384dp 中日文三主题 18 图、320dp 日文 1.3 三主题 9 图均已查看。核对关联、冲突选择与确认、附近结果 111 m 和营业待查。首次窄屏输入法展开中点击超时，改为等待滚动和输入法稳定，在搜索对话框清焦点收键盘后通过。未改系统设置或权限。绑定设备前后 `apps --all` 清单相同（20 行）。仅停止本次以 `-gpu host` 启动的模拟器，保存快照后退出码 0，关机日志另有 `stop: Not implemented`。
+- **本轮临时证据**　`/tmp/yohaku-global-d.OuGe6UMx/` 下 `before.xml`、`unit.log`、`finaldata.xml`、`workbench.log`、`finalwide/`、`small/`（各含窗口记录）、`before.txt`、`after.txt` 和 `emu.log`。同目录旧草案不代表最终实现。
+
+涉及 Room 库与架构快照，数据层 PlaceAlias、PlaceDao、PlaceMatch、Places、Plans、Listing、TravelFiles、TravelIntegrity、TravelAccounts、TravelServices、SearchEvidence、TripImport、ImportScope，界面 MatchPanel、OnlinePlace、TravelSearch、PlaceLibrary、PlacePresentation、PlanHost、PlanEditing、MapBoard、TravelFilesUi、TravelLedger，测试 PlaceMatchTest、TravelUpgradeTest、TravelMapFlowTest，及两级 README、落地规格与 UI 对照。
+
+**后续衔接**　F 的 `libraryVersions` 当前候选请使用 `places.currentLibrary(b)`，历史授权、预订、节点按所选修订 `places.pinned` 读取。PlanHost 已按 `item,id` 读取，挂接 `CloudSeed` 时传实际 `r.id`，别名不扩大可写范围。A 的 `historyAt` 和 `PlaceTrip` 请用 `aliases(b)` / `canonical(b,id)` 汇总原编号与保留根，`familyVisits`、`familyVersions`、`familyAssets` 已可用。历史标题、到访、消费及位置仍读当时修订，不按合并后的最新地址反推。复跑跨趟、旧包重导、授权与撤销、未消费到访和明细历史对照。
+
+## 全局复审回修 · S1、S2 与偏好显示（2026-12-29）
+
+- **复现**　基线 `cd73f76f` 加工作区已有 A、B、D、E、F（含 R1）改动。隔离包 `.tripdsltmblfpg`。修前 `TravelMapFlowTest.retainedStopAndCorrectedListing` 已验证手填本店从支店改绑到本店后，直接收藏支店被拒绝。随后「小樽運河」旧站未迁移，收藏已归入新地点，界面断言实际出现两次（行程与待安排）。修后同例只出现一次，原站编号和修订不动。旧条目经核对可单独保存，重放旧核对会失败。
+- **当前与历史**　BookGraph 随同账本快照提供别名，PlanUi 的有效已排集合共用于待安排、地图星标和未排筛选。记账建议、商户预填和分店归属按保留根比较。付款先看原修订，有多家分店时不靠别名猜测曾用分店。按地点分享用保留根选中相关安排及订单，只投影所选修订。原站分享实测包含原地址，不含保留根的新地址。地点历史沿用 A 的汇总。Room 仍为 63，未改出站协议或能力授权。
+- **更正关联**　搜索详情收藏或试排旧条目可查看曾关联地点，确认后另存。事务复核原关联和当前归属，下架、迁址、永久停业不提供另存。保留原地点和现有绑定，名称、地址与距离不推导归属。合并偏好复用编辑页的「优先」「必去」及日文选项。
+- **办理交汇**　`TravelExchangeFlowTest.scheduleAfterMerge` 以雪灯工房、運河珈琲两家未安排收藏选 D3，离线替身封存后，将工房并到同名但不同位置的地点，再领取、预览、应用。两站保留原编号和原修订，工房仍为 43.198、141.002，地点库两处，待安排清空且无重复星标。撤销后两张卡重现，原件仍在原编号下可查，点卡再次应用时使用保留根及新修订。原来的未合并流程也通过。
+- **验证**　证据根目录 `/tmp/yohaku-d-review.LtMBlfPg/`。修前 `before.xml`、`before.jpg`，修后 `small.xml` 4/4、`wide.xml` 2/2，`reg.xml` 22/22（部分用例与前两组重复）。后者含 F 的授权与旧版回件、未合并收藏、分享投影、付款与旧站、详情、升级及完整恢复。JVM 旅行与地点汇总 30/30。工作台交接包清单 81/81，`contract.log` 离线合同 28/28。
+- **视觉**　`looks=all visual=true`，TravelTestActivity 384dp 中日文三主题，320dp 日文 1.3 三主题。已查看 `wide/` 与 `small/` 中两条流程 66 + 33 张图，另有修复前后独立探针图。核对页能打开原关联并返回另存，偏好用词、地图两针（窄屏聚合 ×2）、待安排和撤销符合预期。待安排末尾链接竖排仍在，按分工由 B 处理。没有实测真实 Google、计费、真实工作台、整机尺寸或真机。记账建议和预填核对到代码及相关账务回归，未单独点击这两处建议。
+- **资源**　Gradle 离线串行，`before.txt`、`after.txt` 20 行一致，未改权限或系统设置。面板启动 SIGSEGV 后使用 `-gpu host` 自启。关闭本次实例时记录保存快照、`stop: Not implemented`，退出码 1，设备复查 booted=false、open 为空。未提交、部署、提版或产出交付包。

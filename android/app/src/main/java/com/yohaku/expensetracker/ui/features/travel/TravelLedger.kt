@@ -235,10 +235,11 @@ internal class CostLocations(val pinned:Map<String,PlaceRevision>,val directory:
     val places=costLocations(if(map || f["group"]=="AREA")all else emptyList())
     val pinned=places.pinned
     val directory=places.directory
-    fun placeId(v:CostPoint)=places.placeId(v)
+    fun root(id:String?)=s.placeRoot(id)
+    fun placeId(v:CostPoint)=root(places.placeId(v))
     fun placeName(v:CostPoint)=places.name(v)
     fun area(v:CostPoint)=places.area(v)
-    val visitsWithoutSpend=if(map)p.visitsWithoutSpend(total.points,::placeId) else emptyList()
+    val visitsWithoutSpend=if(map)p.visitsWithoutSpend(total.points,aliases,places::placeId) else emptyList()
     fun visitArea(n:Stop):String? {
         n.area.opt()?.let{return it}
         val item=place(n.place)?:return null
@@ -264,7 +265,7 @@ internal class CostLocations(val pinned:Map<String,PlaceRevision>,val directory:
         input.choice("date",if(payment)word("付款日","支払日")else word("使用日","利用日"),listOf("" to word("全程","全日程"))+dates.map{it to it})
         if(map){
             val choices=if(payment==cashDates)layer else candidates.filter(::inLayer)
-            val places=if(f.yes("visits"))visitsWithoutSpend.mapNotNull{it.place}.toSet() else choices.mapNotNull(::placeId).toSet()
+            val places=if(f.yes("visits"))visitsWithoutSpend.mapNotNull{root(it.place)}.toSet() else choices.mapNotNull(::placeId).toSet()
             val areas=if(f.yes("visits"))visitsWithoutSpend.mapNotNull(::visitArea).toSet() else choices.mapNotNull(::area).toSet()
             if(areas.isNotEmpty() || input["area"].isNotEmpty())input.choice("area",word("区域","エリア"),
                 listOf("" to word("全部","すべて"))+directory.filter{it.id in areas || it.id==input["area"]}.map{it.id to it.name})
@@ -309,7 +310,7 @@ internal class CostLocations(val pinned:Map<String,PlaceRevision>,val directory:
             YToggle(word("查看预计","予定を見る"),f.yes("planned"),{selectKind(it)})
         }
         val visited=visitsWithoutSpend.filter{n->
-            (f["date"].isEmpty() || f["date"]==n.date) && (f["place"].isEmpty() || f["place"]==n.place) &&
+            (f["date"].isEmpty() || f["date"]==n.date) && (f["place"].isEmpty() || f["place"]==root(n.place)) &&
             (f["area"].isEmpty() || visitArea(n)==f["area"])}
         if(map){
             val pins=if(f.yes("visits"))visited.mapNotNull{n->

@@ -1,6 +1,11 @@
 package com.yohaku.expensetracker
 
 import android.graphics.Bitmap
+import android.content.ContentUris
+import android.content.ContentValues
+import android.provider.CalendarContract
+import android.provider.CalendarContract.Calendars
+import android.provider.CalendarContract.Events
 import com.yohaku.expensetracker.domain.travel.*
 import com.yohaku.expensetracker.platform.*
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -406,5 +411,207 @@ class TravelJourneyTest {
         ui.waitUntil(8000){ui.onAllNodes(area).fetchSemanticsNodes().isNotEmpty()}
         ui.onAllNodes(area).onLast().performScrollTo()
         shot("map-area")
+    }
+
+    @Test fun passRefundInWalletAndReport()=withLedger{repo,vm,prefs,_->
+        val r=vm.travel
+        val day="2027-02-08"
+        val zone="Asia/Tokyo"
+        fun at(time:String)=Stamp(day,time,zone)
+        fun yen(n:Long)=Money(Currency.JPY,n)
+        clock.now=java.time.Instant.parse("2027-02-11T00:00:00Z")
+        ui.setContent{NativeApp(vm,haptics=RecordingHapticOutput())}
+        for((theme,language) in testLooks(this@TravelJourneyTest)){
+            val look="$theme-$language"
+            val b=repo.createBook("旅",Currency.JPY,theme,language,startDate="2027-02-01")
+            repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true))
+            repo.setActivityMode(b,true)
+            val bank=repo.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,yen(20000),"2027-02-01")
+            val cat=repo.saveCategory(b,"JR",EntryKind.EXPENSE,null)
+            val a=repo.saveActivity(b,"北海道",day,"2027-02-09",null)
+            check(r.commit(r.preview(b,a,TripAction.SAVE,TripSettings(zone))))
+            val me=r.details(b,a)!!.members.single{it.kind=="ME"}.id
+            val train=Segment(mode=Vehicle.TRAIN,from="札幌",to="小樽",depart=at("09:00"),arrive=at("10:00"))
+            val late=Segment(mode=Vehicle.TRAIN,from="小樽",to="札幌",depart=at("17:30"),arrive=at("18:30"))
+            val order=Order(title="JR",type="TRANSPORT",segments=listOf(train,late),people=listOf(me))
+            val pass=Ticket(name="雪国 Pass",type="PASS",start=at("08:00"),end=at("16:00"),people=listOf(me),
+                segments=listOf(train.id,late.id),uses=listOf(
+                    UsePass(train.id,me,TravelPrice(4800,"JPY"),null,train.depart.instant.toEpochMilli()),
+                    UsePass(late.id,me,TravelPrice(3000,"JPY"),null)))
+            val price=Cost(pass.id,pass.name,Quote(TravelPrice(6000,"JPY")).allocate(listOf(me),me),cat,committed=true,dates=listOf(day))
+            val initial=r.state(b,a)
+            val plan=initial.plan.reserve(order,clock.millis()).copy(tickets=listOf(pass),costs=listOf(price))
+            check(r.applyPlan(r.previewPlan(initial,plan,"ORDER",external=true)))
+            val t=r.state(b,a).trip
+            val req=PaymentRequest(t.tripUuid,a,t.revision,listOf(MatchLine(price.quote.portions.single().id,6000,6000)))
+            val payment=checkNotNull(repo.commitEntryReview(b,repo.previewEntry(b,EntryDraft(accountId=bank,
+                categoryId=cat,date=day,activityId=a,amount="6000",merchant="JR",travelPayment=req))))
+            prefs.select(b)
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+            fun back(){ui.onAllNodesWithTag("sheet-close").onLast().performClick();ui.waitForIdle()}
+            fun verify(stage:String,expected:String){
+                ui.runOnIdle{vm.navigate("life/$a")}
+                fun read(matcher:SemanticsMatcher,page:String):List<String>{
+                    ui.waitUntil(8000){ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()}
+                    val node=ui.onAllNodes(matcher).onLast()
+                    node.performScrollTo()
+                    if(stage!="paid")shot("$look-$stage-$page")
+                    return node.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].map{it.text}
+                }
+                tap("trip-tickets")
+                val prefix=if(language=="ja")"実際の節約 " else "实际节省 "
+                val wallet=read(hasText(prefix,substring=true),"wallet")
+                back();tap("trip-review");tap("review-report")
+                val report=read(hasText(pass.name) and hasClickAction(),"report")
+                back();back();ui.runOnIdle{vm.returnToRoute("home")}
+                assertTrue("$stage wallet=$wallet report=$report",prefix+expected in wallet && expected in report)
+            }
+            verify("paid","−JPY 1,200")
+            fun refund(confirmed:Boolean)=RefundInput(payment,yen(1000),bank,yen(1000),yen(1000),"2027-02-10",confirmed)
+            repo.saveRefund(b,refund(true))
+            verify("refund","−JPY 200")
+            val st=r.state(b,a)
+            val snapshot=repo.snapshot(repo.dao.book(b)!!).first()
+            assertEquals(-200L,snapshot.passSaving(st.plan,pass,st.accounts,true)!!.minor)
+            val invalid=pass.copy(end=at("08:30"))
+            assertNull(snapshot.passSaving(st.plan,invalid,st.accounts,false))
+            val legacy=snapshot.copy(refundRules=snapshot.refundRules.map{it.copy(method="LEGACY")})
+            assertNull(legacy.passSaving(st.plan,pass,st.accounts,false))
+            val pending=repo.saveRefund(b,refund(false))
+            verify("pending",if(language=="ja")"要確認" else "待核")
+            if(!visualEnabled()){
+                val event=repo.snapshot(repo.dao.book(b)!!).first().eventById.getValue(pending)
+                repo.confirmSettlement(b,SettlementConfirmation(pending,event.revision,yen(1000),yen(1000),"2027-02-11"))
+                verify("settled","JPY 800")
+            }
+        }
+    }
+
+    // Opt-in only, with calendar access already granted to a disposable test package.
+    @Test fun localCalendarFromSettings()=withLedger{repo,vm,prefs,_->
+        Assume.assumeTrue(testOption("isolatedLocalCalendar"))
+        check(context.packageName.substringAfterLast('.').startsWith("tripeglobal"))
+        ui.waitUntil(60000){
+            context.checkSelfPermission(android.Manifest.permission.READ_CALENDAR)==0 &&
+                context.checkSelfPermission(android.Manifest.permission.WRITE_CALENDAR)==0
+        }
+        val resolver=context.contentResolver
+        val calendar=(context.applicationContext as YohakuApplication).journey.calendar
+        val owner="yohaku-"+UUID.randomUUID()
+        val local=CalendarContract.ACCOUNT_TYPE_LOCAL
+        val writeUri=Calendars.CONTENT_URI.buildUpon().appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER,"true")
+            .appendQueryParameter(Calendars.ACCOUNT_NAME,owner).appendQueryParameter(Calendars.ACCOUNT_TYPE,local).build()
+        val ids=mutableListOf<Long>()
+        fun countCalendars()=resolver.query(Calendars.CONTENT_URI,arrayOf(Calendars._ID),null,null,null)!!.use{it.count}
+        check(countCalendars()==0){"Use a clean emulator with no calendars"}
+        fun create(name:String,access:Int=Calendars.CAL_ACCESS_OWNER,visible:Int=1,deleted:Int=0){
+            val uri=resolver.insert(writeUri,ContentValues().apply{
+                put(Calendars.ACCOUNT_TYPE,local);put(Calendars.ACCOUNT_NAME,owner);put(Calendars.OWNER_ACCOUNT,owner)
+                put(Calendars.NAME,name);put(Calendars.CALENDAR_DISPLAY_NAME,name);put(Calendars.CALENDAR_COLOR,0xff295a44.toInt())
+                put(Calendars.CALENDAR_ACCESS_LEVEL,access);put(Calendars.CALENDAR_TIME_ZONE,"Asia/Tokyo")
+                put(Calendars.SYNC_EVENTS,0);put(Calendars.VISIBLE,visible);put(Calendars.DELETED,deleted)
+            })!!
+            ids+=ContentUris.parseId(uri)
+        }
+        val out=File(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")!!,"travel-e").apply{mkdirs()}
+        fun log(line:String)=File(out,"provider.txt").appendText(line+"\n")
+        try{
+            create("Local A");create("Local B")
+            create("Read only",Calendars.CAL_ACCESS_READ);create("Hidden",visible=0);create("Deleted",deleted=1)
+            val choices=calendar.backend.calendars()
+            log("created=$ids choices=$choices")
+            assertEquals(ids.take(2).toSet(),choices.map{it.first}.toSet())
+            val (cal,name)=choices.last()
+            fun events()=resolver.query(Events.CONTENT_URI,arrayOf(Events._ID),"calendar_id=? AND deleted=0",arrayOf("$cal"),null)!!
+                .use{cursor->buildList{while(cursor.moveToNext())add(cursor.getLong(0))}}
+            clock.now=java.time.Instant.parse("2027-02-01T00:00:00Z")
+            ui.setContent{NativeApp(vm,haptics=RecordingHapticOutput())}
+            for((theme,language) in testLooks(this@TravelJourneyTest)){
+                val look="$theme-$language"
+                fun w(zh:String,ja:String)=if(language=="ja")ja else zh
+                val b=repo.createBook("旅",Currency.JPY,theme,language)
+                repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true));repo.setActivityMode(b,true)
+                val day="2027-02-08"
+                val a=repo.saveActivity(b,"北海道",day,"2027-02-09",null)
+                val r=vm.travel
+                check(r.commit(r.preview(b,a,TripAction.SAVE,TripSettings("Asia/Tokyo"))))
+                val start=Stamp(day,"12:00","Asia/Tokyo")
+                val order=Order(title="寿司",type="MEAL",state="BOOKED",start=start,reference="PRIVATE")
+                val initial=r.state(b,a)
+                check(r.applyPlan(r.previewPlan(initial,initial.plan.reserve(order,clock.millis()),"ORDER",external=true)))
+                val trip=r.state(b,a).trip
+                prefs.select(b)
+                ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+                ui.runOnIdle{vm.navigate("life/$a")}
+                tap("activity-more");tap("trip-settings");tap("trip-calendar")
+                fun find(label:String,click:Boolean=false):SemanticsNodeInteraction{
+                    val match=if(click)hasText(label) and hasClickAction() else hasText(label,substring=true)
+                    ui.waitUntil(8000){check(vm.error.value==null){vm.error.value.toString()}
+                        ui.onAllNodes(match).fetchSemanticsNodes().isNotEmpty()&&!vm.busy.value}
+                    return ui.onAllNodes(match).onLast().performScrollTo()
+                }
+                fun click(label:String){find(label,true).performClick();ui.waitForIdle()}
+                fun preview(action:String){
+                    click(w("预览变更","変更を確認"))
+                    find("$action · 寿司")
+                }
+                tap("select-trigger-"+w("日历","カレンダー"))
+                shot("$look-calendars")
+                click(name)
+                preview(w("新增","追加"))
+                val add=find(w("新增","追加"),true)
+                shot("$look-preview")
+                assertTrue(events().isEmpty())
+                add.performClick()
+                ui.waitUntil(8000){calendar.bound(trip).singleOrNull()?.event!=null}
+                val link=calendar.bound(trip).single()
+                val id=requireNotNull(link.event)
+                val value=calendar.backend.read(cal,id)!!
+                assertEquals(cal,link.calendar)
+                assertEquals(w("预约","予約"),value.title)
+                assertEquals(start.instant.toEpochMilli(),value.start)
+                assertEquals(start.instant.plusSeconds(1800).toEpochMilli(),value.end)
+                assertNull(value.lead)
+                val same=w("已同步","同期済み")
+                preview(same)
+                assertEquals(listOf(id),events())
+                log("$look calendar=$cal event=$id value=$value SAME=${events()}")
+                if(look=="magazine-zh"){
+                    fun rename(title:String){
+                        assertEquals(listOf(id),events())
+                        assertEquals(1,resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI,id),
+                            ContentValues().apply{put(Events.TITLE,title)},null,null))
+                    }
+                    rename("外部")
+                    preview("外部有修改")
+                    find("按本机覆盖",true);shot("$look-conflict")
+                    assertEquals("外部",calendar.backend.read(cal,id)!!.title)
+                    click("保留外部并解绑")
+                    ui.waitUntil(8000){calendar.bound(trip).isEmpty()}
+                    rename(value.title)
+                    preview("核对已有事件")
+                    click("关联已有记录 #$id")
+                    ui.waitUntil(8000){calendar.bound(trip).singleOrNull()?.event==id}
+                    preview(same)
+                    assertEquals(listOf(id),events())
+                    log("CONFLICT preserved; MATCH -> SAME=${events()}")
+                }
+                click(w("保留外部并解绑","端末に残して連携解除"))
+                ui.waitUntil(8000){calendar.bound(trip).isEmpty()}
+                ui.runOnIdle{vm.returnToRoute("home")}
+                assertEquals(listOf(id),events())
+                assertEquals(1,resolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI,id),null,null))
+                assertTrue(events().isEmpty())
+            }
+        }finally{
+            for(id in ids){
+                val own="_id=? AND account_name=? AND account_type=? AND sync_events=0"
+                val args=arrayOf("$id",owner,local)
+                check(resolver.query(writeUri,arrayOf(Calendars._ID),own,args,null)!!.use{it.count==1})
+                assertEquals(1,resolver.delete(writeUri,own,args))
+                log("LOCAL id=$id sync_events=0 removed")
+            }
+            assertEquals(0,countCalendars())
+        }
     }
 }

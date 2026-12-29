@@ -122,7 +122,7 @@ import java.time.LocalDate
                     vm.repository.dao.activity(t.bookId,t.activityId)?.takeIf{it.deletedAt==null}?.let{t to it}
                 }
         }
-        val locations by key(b){remember(b){vm.travel.places.library(b)}.collectAsStateWithLifecycle(emptyList())}
+        val locations by key(b){remember(b){vm.travel.places.currentLibrary(b)}.collectAsStateWithLifecycle(emptyList())}
         val trip=opts.find{it.second.id==a && it.first.tripUuid==uuid}
         val knownLink by produceState<PlaceItem?>(null,b,input.text,locations){
             val url=input.text?.trim()?:return@produceState
@@ -194,7 +194,9 @@ import java.time.LocalDate
     var trip by remember{mutableStateOf<Trip?>(null)}
     upload?.let{selected->TravelComposer(vm,target.bookId,trip,target,selected,back={upload=null}){upload=null}}
     if(allowEdit)ImportControls(vm,target)
-    assets.filter{target.placeId==null||it.placeId==target.placeId}.forEach{asset->
+    val aliases by remember(target.bookId){vm.travel.places.aliases(target.bookId)}.collectAsStateWithLifecycle(emptyList())
+    assets.filter{asset->target.placeId==null||asset.placeId==target.placeId ||
+        aliases.any{it.oldId==asset.placeId && it.canonicalId==target.placeId}}.forEach{asset->
         val label=asset.originalName.ifBlank{asset.text.orEmpty().take(72)}
         val kind=when(asset.kind) {
             "COVER"->word("封面","カバー")

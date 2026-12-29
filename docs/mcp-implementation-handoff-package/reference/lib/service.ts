@@ -189,6 +189,12 @@ async function travelInputs(owner:string,t:any){
  assert(new Set(sources.map(s=>s.sourceUid)).size===sources.length,'来源重复');
  for(const s of sources){
   assert(s.rights==='USER_CONFIRMED'&&(s.role==='SOURCE'||s.role==='TRIP'&&ctx.mode==='PACKAGE'&&s.name==='journey.yohaku-trip'),'来源授权或类型不符');
+  if(s.purpose==='PLACE_SELECTION'){
+   assert(ctx.goal==='LIBRARY'&&!ctx.trip&&ctx.sources.some((x:any)=>x.sourceUid===s.sourceUid)&&s.role==='SOURCE'&&s.mime==='application/json','个人库地点不在原授权内');
+   const fields=await read(s.name);
+   const schema=(travelContextSchema.properties.trip.anyOf as any[]).find(option=>option.type==='object').properties.fields;
+   assert(!schemaErrors(schema,fields).length&&fields.length>0&&fields.every((x:any)=>x.version&&x.path&&x.value&&x.attribution.trim()&&x.uses.split(',').includes('CLOUD')),'所选地点缺少版本、字段、授权或署名');
+  }
   const f=find(s.name);assert(f&&!expected.has(s.name)&&s.sha256===f.sha256&&s.bytes===f.size&&s.mime===f.mime,'来源不符');
   expected.add(s.name);
  }

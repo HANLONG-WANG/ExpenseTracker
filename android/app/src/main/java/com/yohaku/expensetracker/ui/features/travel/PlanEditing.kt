@@ -70,9 +70,9 @@ import kotlinx.coroutines.launch
             ListingBadge(vm,t.bookId,n.place)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 YLink(travelText(R.string.travel_map),{map.picked=n.id;map.dates=emptySet();map.view.go(pin?.fields?.geo());clear();tab("map")})
-                if(pin?.fields?.geo()!=null)YLink(travelText(R.string.travel_nearby),{map.near=pin?.fields?.geo();map.searchAfter=n.id;show("search")})
+                if(pin?.fields?.geo()!=null)YLink(travelText(R.string.travel_nearby),{map.near=pin?.fields?.geo();map.nearRevision=pin?.id;map.searchAfter=n.id;show("search")})
             }
-            YListRow(pin?.fields?.name?:n.title,note=pin?.fields?.address.orEmpty(),onClick={show("place",item.place.id+"/"+n.revision)})
+            YListRow(pin?.fields?.name?:n.title,Modifier.testTag("node-place-"+n.id),note=pin?.fields?.address.orEmpty(),onClick={show("place",item.place.id+"/"+n.revision)})
             if(n.revision!=item.place.currentRevisionId && !p.locked(n)){
                 YLink(word("核对新地址","新しい住所を確認")+" · "+item.fields.address,{
                     propose{p.copy(nodes=p.nodes.map{if(it.id==n.id)it.copy(revision=item.place.currentRevisionId,
@@ -81,6 +81,7 @@ import kotlinx.coroutines.launch
                 })
             }
         }
+        if(!n.system)CloudStart(vm,t,t.target(),"cloud-stop",p.cloudSeed(setOf(n.id)))
         YText(n.date+" · "+row.zone)
         YText(listOfNotNull(row.begin?.clockAt(row.zone),row.finish?.clockAt(n.end?.zone?:row.zone)).joinToString(" — "),22,number=true)
         if(n.time!=null)YText(word("计划 ","予定 ")+n.time)
@@ -216,13 +217,27 @@ import kotlinx.coroutines.launch
         this["origin"]=day.origin?.ifBlank{"-"}.orEmpty();this["destination"]=day.destination?.ifBlank{"-"}.orEmpty()
     }
     val busy by vm.busy.collectAsStateWithLifecycle()
+    var confirmSelection by rememberSaveable(date){mutableStateOf(false)}
+    if(confirmSelection){
+        YSheet(word("放弃未保存的修改？","未保存の変更を破棄しますか？"),{confirmSelection=false},danger=true){
+            YActionRow{
+                YButton(word("继续填写","入力を続ける"),{confirmSelection=false})
+                YButton(word("放弃并批量选择","破棄して複数選択"),{beginSelection()},primary=true,danger=true)
+            }
+        }
+        return
+    }
     ActivityDraftSheet(label(date),f.changed(),busy,close){
         YLink(word("分享当天","この日を共有"),{show("product","day:"+date)})
+        CloudStart(vm,t,t.target().copy(date=date),"cloud-day",p.cloudSeed(p.stops(date).filterNot{it.system}.map{it.id}.toSet()))
         FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
             YLink(travelText(R.string.travel_weather),{show("weather")})
             YLink(travelText(R.string.travel_check_conflicts),{show("times")})
-            YLink(word("优化","最適化"),{show("optimize")})
+            YLink(word("优化","最適化"),{show("optimize")},Modifier.testTag("day-optimize"))
             YLink(word("备用方案","別プラン"),{show("alt")})
+            if(p.stops(date).any{!it.system})YLink(word("批量选择","複数選択"),{
+                if(!busy){if(f.changed())confirmSelection=true else beginSelection()}
+            },Modifier.testTag("day-multi"))
             YLink(travelText(R.string.travel_copy_day),{picked.value=p.stops(date).filterNot{it.system}.map{it.id};show("transfer","copy")})
             YLink(travelText(R.string.travel_swap_days),{show("transfer","swap")})
             YLink(travelText(R.string.travel_versions),{show("versions")})
@@ -315,7 +330,9 @@ import kotlinx.coroutines.launch
     val cost=priceFields(p.costs.find{it.target==old?.id})
     val busy by vm.busy.collectAsStateWithLifecycle()
     TravelDraft(travelText(R.string.travel_move),f.changed() or cost.changed(),busy,close){
-        ImportControls(vm,t.target().copy(date=date,kind="ROUTE",from=a.id,to=b.id))
+        val segment=t.target().copy(date=date,kind="ROUTE",from=a.id,to=b.id)
+        ImportControls(vm,segment)
+        CloudStart(vm,t,segment,"cloud-leg")
         p.costs.find{it.target==old?.id}?.let{ProjectRow(it)}
         TravelSection("01",label(date))
         val origin=place(a.endpoint)?.fields?.name?:a.title

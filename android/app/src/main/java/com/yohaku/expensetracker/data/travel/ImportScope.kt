@@ -116,7 +116,8 @@ internal suspend fun TravelRepository.scopeFor(
         if(rows.any{ids.revisions[it.version] !in pinned}){
             if(choose("place/$key","地点 / 場所 · $name","—",rows.size.toString(),!alt,required))locations+=key
         }
-        if(!alt&&rows.any{it.favorite!=null}&&localFavorites.none{it.placeId==id}&&(exists||key in locations)&&
+        val root=places.canonical(b,id)
+        if(!alt&&rows.any{it.favorite!=null}&&localFavorites.none{it.placeId==root}&&(exists||key in locations)&&
             choose("favorite/$key","收藏 / お気に入り · $name","—",name))favorites+=key
     }
     val pending=differences.filter{!it.omitted&&!it.take}.map{it.key}.toSet()

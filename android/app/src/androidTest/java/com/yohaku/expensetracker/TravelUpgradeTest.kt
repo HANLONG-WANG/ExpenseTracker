@@ -20,6 +20,29 @@ class TravelUpgradeTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun yen(n:Long) = Money(Currency.JPY,n)
 
+    @Test fun retainedV62PlacesGainAnEmptyAliasTable()=runBlocking<Unit>{
+        val root=File(context.cacheDir,"v62-"+UUID.randomUUID()).apply{mkdirs()}
+        val path=File(root,"trip.db").path
+        try{
+            val original=openYohakuDatabase(context,path)
+            val r=LedgerRepository(original,mediaRoot=File(root,"media"))
+            val b=r.createBook("合成",Currency.JPY)
+            val place=TravelRepository(r).savePlace(b,null,PlaceFields("小樽"),Preference(note="手入力"),Tags())
+            original.close()
+            SQLiteDatabase.openDatabase(path,null,SQLiteDatabase.OPEN_READWRITE).use{
+                restoreFixtureDatabase(it,62,"com.yohaku.expensetracker.data.db.YohakuDatabase/62.json")
+                assertEquals(62,it.version)
+            }
+            val upgraded=openYohakuDatabase(context,path)
+            try{
+                assertEquals(63,upgraded.openHelper.writableDatabase.version)
+                assertEquals(place,upgraded.placeDao().get(b,place.id))
+                assertTrue(upgraded.placeDao().aliases(b).first().isEmpty())
+                upgraded.verifyTravel()
+            }finally{upgraded.close()}
+        }finally{root.deleteRecursively()}
+    }
+
     @Test fun v55DepositAndDefaultSurviveTravel() = runBlocking<Unit> {
         val root = File(context.cacheDir,"trip-${UUID.randomUUID()}").apply { mkdirs() }
         val path = File(root,"book.db").path

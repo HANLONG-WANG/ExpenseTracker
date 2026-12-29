@@ -109,6 +109,256 @@ class TravelRepairTest{
         unchanged(unowned-shared)
     }
 
+    @Test fun referenceScheduling()=runTest{other,activity,dir->
+        // Recreate only the synthetic identities in the Android request archived by the
+        // reference service. The server-issued seal and downloaded result stay byte-exact.
+        val assets=InstrumentationRegistry.getInstrumentation().context.assets
+        fun fixture(label:String)=assets.open("travel/reference-$label.json").use{it.readBytes()}
+        val archived=commandJson.decodeFromString<TravelContext>(fixture("context").decodeToString())
+        val signed=commandJson.decodeFromString<TravelSeal>(fixture("seal").decodeToString())
+        val response=fixture("answer")
+        val answer=commandJson.decodeFromString<TravelAnswer>(response.decodeToString())
+        val trip=archived.trip!!
+        val b=archived.book_id
+        val a=trip.activityId
+        ledger.dao.putBook(ledger.dao.book(other)!!.copy(id=b))
+        ledger.setActivityMode(b,true)
+        ledger.dao.putActivity(ledger.dao.activity(other,activity)!!.copy(bookId=b,id=a))
+        check(commit(preview(b,a,TripAction.SAVE,TripSettings(zone))))
+        dao.save(state(b,a).trip.copy(tripUuid=trip.tripUuid))
+        suspend fun saved(version:String,fields:PlaceFields):Place{
+            val place=savePlace(b,null,fields,Preference(note="窓側"),Tags(),addTo=a)
+            val rev=places.pinned(b,listOf(place.currentRevisionId)).single()
+            places.insert(rev.copy(id=version,seq=2))
+            places.insert(places.sources(b,rev.id).map{it.copy(revisionId=version)})
+            return place.copy(currentRevisionId=version).also{places.save(it)}
+        }
+        val shop=saved("a951e29f-4c7b-4b9b-b3ec-8baa45bc7f1b",PlaceFields("雪灯工房",address="小樽市色内 1",latE7=431980000,lngE7=1410020000))
+        val cafe=saved("8ccff176-6195-40a8-90a7-042bed065240",PlaceFields("運河珈琲",address="小樽市港町 2",latE7=431990000,lngE7=1410010000))
+        val refs=setOf(shop.currentRevisionId,cafe.currentRevisionId)
+        val prior=state(b,a)
+        val kept=Stop(title="KEEP",date=day,time="17:00")
+        check(applyPlan(previewPlan(prior,prior.plan.insert(kept))))
+        val t=state(b,a).trip
+        val request=TravelRequest(b,t,"安排","把这两家排进第三天","PLAN","PLAN","zh",setOf(day),
+            scope=TripScope(fields=refs.associateWith{setOf("name","address","coordinates")}),placeVersions=refs)
+        val draft=outbound(app,request,emptyList(),dir)
+        val body=draft.context.copy(submissionId=archived.submissionId,asOfDate=archived.asOfDate)
+        val c=body.copy(contextDigest=body.digestValue())
+        assertArrayEquals(fixture("context"),wire(c))
+        val u=draft.copy(context=c,files=draft.files.map{f->
+            if(f.meta.name!="yohaku-travel-context-v1.json")f else{
+                f.file.writeBytes(wire(c))
+                source(f.file,f.meta.name,f.meta.mime,"GENERATED")
+            }
+        })
+        val local=object:android.content.ContextWrapper(app){override fun getFilesDir()=dir}
+        val desk=TripCloudTest.Desk(signed.taskId,signed).apply{supported=true;stop=false}
+        val cloud=CloudRepository(local,ledger,desk,desk::api,{},{})
+        val job=cloud.prepareTravel(u)
+        cloud.transferPending(job)
+        val seal=desk.remote.travelSeal!!
+        val target=File(out,"reference").apply{mkdirs()}
+        File(target,"request.json").writeText(db.cloudDao().task(job)!!.requestJson)
+        for(f in desk.remote.files)File(target,f.name).writeBytes(desk.files.getValue(f.id))
+        assertTrue(c.trip!!.nodes.isEmpty()&&c.trip.fields.size==6)
+        val text=wire(c).decodeToString()
+        for(s in listOf(shop.id,cafe.id,"窓側","KEEP"))assertFalse(s in text)
+        assertEquals(signed,seal)
+        val record=File(out,"r1.txt")
+        val foreign=savePlace(other,null,PlaceFields("別帳簿"),Preference(),Tags())
+        val original=answer.plan!!.steps
+        val submission=db.exchangeDao().latest(job)!!
+        // Previously sealed v1 tasks support a preceding place.save only, even when
+        // their context carried fields. Do not reinterpret their original authority.
+        val legacy=TravelRegistry.forSubmission(c.copy(catalogDigest="39b9e863fca049cb7733f5204a48cb40f5bdc294770c97e18095d21029b0e8eb"))
+        val create=CommandStep("p","place.save",1,encoded(SuggestLocation("別店")).jsonObject)
+        val add=CommandStep("n","node.save",1,encoded(SuggestStop("別店",day,place=encoded(CommandRef("p","place")))).jsonObject,
+            depends_on=listOf("p"))
+        legacy.validate(listOf(create,add))
+        assertTrue(legacy.placeVersions(listOf(create,add),c).isEmpty())
+        assertTrue(runCatching{legacy.placeVersions(answer.plan!!.steps,c)}.isFailure)
+        val excluded=places.revisions(b,shop.id).first().single{it.id!=shop.currentRevisionId}.id
+        for(bad in listOf(shop.id,foreign.currentRevisionId,excluded)){
+            for(index in listOf(0,2)){
+                val revised=original.toMutableList()
+                val step=original[index]
+                revised[index]=step.copy(input=JsonObject(step.input+("place" to JsonPrimitive(bad))))
+                val failure=runCatching{answer.copy(plan=answer.plan.copy(steps=revised)).validate(submission,desk.remote)}.exceptionOrNull()
+                assertTrue(failure.toString(),failure?.message?.contains("地点版本未获")==true)
+            }
+        }
+        desk.ready(response)
+        val row=cloud.receiveTravel(cloud.claim(job))
+        assertEquals(sha256(response.decodeToString()),row.sha)
+        val injected=TravelEdits(inputs=mapOf("snow" to JsonObject(original.first().input+("place" to JsonPrimitive(excluded)))))
+        val denied=runCatching{planProposal(submission.auth(),answer,injected,emptyList(),ImportOptions(b,ImportMode.MERGE,t))}.exceptionOrNull()
+        assertTrue(denied?.message?.contains("地点版本未获")==true)
+        val review=cloud.travelReview(row)
+        assertTrue(review.source.header.places.isEmpty())
+        assertEquals(2,places.currentLibrary(b).first().size)
+        cloud.confirmTravel(row,review)
+        val plan=state(b,a).plan
+        val scheduled=plan.stops(day).filter{it.title in setOf("雪灯工房","運河珈琲")}
+        assertEquals(listOf(shop.id,cafe.id),scheduled.map{it.place})
+        assertEquals(refs,scheduled.map{it.revision}.toSet())
+        val booked=plan.orders.single()
+        assertEquals(cafe.id,booked.place)
+        assertEquals(cafe.currentRevisionId,booked.revision)
+        assertEquals("PENDING",booked.state)
+        assertEquals(kept,plan.nodes.single{it.id==kept.id})
+        val selected=places.pinned(b,scheduled.map{it.revision!!})
+        assertEquals(setOf(431980000,431990000),selected.map{it.fields.latE7}.toSet())
+        assertEquals(2,places.currentLibrary(b).first().size)
+        val pending=places.favorites(b,a).first().filter{f->scheduled.none{it.place==f.placeId}}
+        assertTrue(pending.isEmpty())
+        record.writeText("D3 ${scheduled.map{Triple(it.title,it.place,it.revision)}} · library 2 · pending 0 · ${selected.map{it.fields.values()}} · order ${booked.revision}\n")
+        val receipt=exchanges(b).first().single{it.state=="APPLIED"}
+        undoExchange(receipt)
+        assertEquals(listOf(kept),state(b,a).plan.nodes)
+        assertTrue(state(b,a).plan.orders.isEmpty())
+        assertEquals(2,places.favorites(b,a).first().size)
+        record.appendText("undo retained KEEP, 2 originals and 2 favourites\n")
+        val second=outbound(app,request.copy(target=state(b,a).trip),emptyList(),File(dir,"next").apply{mkdirs()})
+        val again=TripCloudTest.Desk(newKey()).apply{supported=true;stop=false}
+        val service=CloudRepository(local,ledger,again,again::api,{},{})
+        val nextJob=service.prepareTravel(second)
+        service.transferPending(nextJob)
+        val root=saveFound(b,FoundPlace("replacement",PlaceFields("新地址",address="PRIVATE",latE7=437770000,lngE7=1411000000),
+            PlaceExtra(credits=listOf("Fixture"))),state(b,a).trip)
+        val live=places.currentLibrary(b).first().single{it.place.id==root.id}
+        commitMatch(previewMatch(live,localOther=cafe.id),MatchDecision(root.id,cafe.id))
+        val nextSeal=again.remote.travelSeal!!
+        val nextPlan=answer.plan.copy(plan_id=newKey(),context_digest=second.context.contextDigest)
+        again.ready(answer.copy(taskId=again.remote.id,submissionId=nextSeal.submissionId,inputRevision=nextSeal.inputRevision,
+            inputSetHash=nextSeal.inputSetHash,context_digest=nextPlan.context_digest,plan=nextPlan,plan_id=nextPlan.plan_id))
+        val linked=service.receiveTravel(service.claim(nextJob))
+        service.confirmTravel(linked,service.travelReview(linked))
+        val batch=exchanges(b).first().single{it.state=="APPLIED"}
+        val merged=state(b,a).plan
+        assertTrue(merged.nodes.any{it.place==cafe.id&&it.revision==cafe.currentRevisionId})
+        assertEquals(cafe.id,merged.orders.single().place)
+        assertEquals(cafe.currentRevisionId,merged.orders.single().revision)
+        assertEquals(root.id,places.canonical(b,cafe.id))
+        assertEquals(setOf(root.id,shop.id),places.favorites(b,a).first().map{it.placeId}.toSet())
+        assertEquals(2,places.currentLibrary(b).first().size)
+        assertFalse("PRIVATE" in text)
+        record.appendText("merged order and stop retained old place/revision, favourites refer to root\n")
+        undoExchange(batch)
+    }
+
+    @Test fun selectedTravelContext()=runTest{b,a,dir->
+        val r=this
+        val cafe=savePlace(b,null,PlaceFields("運河珈琲",address="NOT_SELECTED"),Preference(),Tags(),addTo=a)
+        val shop=savePlace(b,null,PlaceFields("雪灯工房"),Preference(),Tags(),addTo=a)
+        val hidden=savePlace(b,null,PlaceFields("HIDDEN_PLACE"),Preference(),Tags(),addTo=a)
+        val google=saveFound(b,FoundPlace("g",PlaceFields("函館山",phone="0138-111-222"),
+            PlaceExtra(credits=listOf("Fixture"))),state(b,a).trip)
+        val before=state(b,a)
+        val x=Stop(date=day,title="午前",time="09:00",minutes=30)
+        val y=Stop(date=day,title="午後",time="13:00",minutes=30)
+        val z=Stop(date=day,title="夕景",time="17:00",minutes=30)
+        val other=Stop(date="2030-02-09",title="HIDDEN_STOP",time="14:00",minutes=20)
+        val order=Order(title="予約A",type="MEAL",start=Stamp("2030-02-12","18:00",zone),reference="HIDDEN_BOOKING")
+        val built=before.plan.insert(x).insert(y).insert(z).insert(other).reserve(order,0)
+        check(applyPlan(previewPlan(before,built,"ORDER",external=true)))
+        val t=state(b,a).trip
+        val origin=TravelRequest(b,t,"範囲","確認","PLAN","PLAN","ja")
+        val refs=setOf(cafe.currentRevisionId,shop.currentRevisionId)
+        val local=object:android.content.ContextWrapper(app){override fun getFilesDir()=dir}
+        val evidence=File(out,"scope").apply{mkdirs()}
+        suspend fun build(req:TravelRequest)=r.outbound(app,req,emptyList(),File(dir,newKey()).apply{mkdirs()})
+        suspend fun send(label:String,upload:TravelUpload):TravelContext{
+            val drafts=TravelDrafts(local,b)
+            drafts.save(upload)
+            val saved=drafts.load().single()
+            val desk=TripCloudTest.Desk(newKey()).apply{supported=true;stop=false}
+            val cloud=CloudRepository(local,ledger,desk,desk::api,{},{})
+            val job=cloud.prepareTravel(saved)
+            cloud.transferPending(job)
+            val target=File(evidence,label).apply{mkdirs()}
+            File(target,"request.json").writeText(db.cloudDao().task(job)!!.requestJson)
+            for(file in desk.remote.files){
+                val bytes=desk.files.getValue(file.id)
+                File(target,file.name).writeBytes(bytes)
+                if(upload.context.mode!="PACKAGE"){
+                    val body=bytes.decodeToString()
+                    for(secret in listOf("HIDDEN_PLACE","HIDDEN_STOP","HIDDEN_BOOKING","NOT_SELECTED",hidden.currentRevisionId,"0138-111-222"))
+                        assertFalse("$label · $secret",secret in body)
+                }
+            }
+            val body=File(target,"yohaku-travel-context-v1.json").readBytes()
+            assertArrayEquals(wire(upload.context),body)
+            if(label=="pair"){
+                val c=upload.context
+                val seal=desk.remote.travelSeal!!
+                val step=CommandStep("n","node.save",1,encoded(SuggestStop(y.title,day,"14:00",uid=y.id)).jsonObject)
+                val proposal=CommandPlan("yohaku.command-plan",1,newKey(),b,c.catalogDigest,c.contextDigest,steps=listOf(step))
+                desk.ready(TravelAnswer("yohaku.travel-result",1,"PLAN",c.submissionId,desk.remote.id,seal.inputRevision,seal.inputSetHash,b,
+                    t.tripUuid,null,c.catalogDigest,c.contextDigest,proposal.plan_id,"候補",emptyList(),emptyList(),emptyList(),emptyList(),emptyList(),proposal))
+                val refusal=runCatching{cloud.receiveTravel(cloud.claim(job))}.exceptionOrNull()
+                assertTrue(refusal.toString(),refusal?.message?.contains("未授权修改该站点")==true)
+                assertEquals(y.time,state(b,a).plan.nodes.single{it.id==y.id}.time)
+                File(out,"unauthorized.txt").writeText(refusal!!.message!!)
+            }
+            drafts.remove(saved)
+            return commandJson.decodeFromString<TravelContext>(body.decodeToString())
+        }
+        val all=origin.copy(dates=setOf(day),stops=setOf(x.id,y.id,z.id))
+        val daily=send("day",build(all)).trip!!
+        assertEquals(listOf(day),daily.days)
+        assertEquals(all.stops,daily.nodes.map{it.uid}.toSet())
+        assertTrue(daily.fields.isEmpty()&&daily.orders.isEmpty())
+        val pair=all.copy(stops=setOf(x.id,z.id))
+        assertEquals(pair.stops,send("pair",build(pair)).trip!!.nodes.map{it.uid}.toSet())
+        val booking=send("order",build(origin.copy(goal="ORDER",orders=setOf(order.id)))).trip!!
+        assertEquals(order.id,booking.orders.single().uid)
+        assertTrue(booking.nodes.isEmpty()&&booking.days.isEmpty())
+        val chosen=origin.copy(placeVersions=refs)
+        val read=send("saved",build(chosen))
+        assertEquals(listOf("place.save"),read.allowedActions)
+        assertEquals(refs,read.trip!!.fields.map{it.version}.toSet())
+        assertTrue(read.trip.nodes.isEmpty()&&read.trip.days.isEmpty())
+        val narrow=chosen.copy(mode="ANSWER",placeVersions=setOf(shop.currentRevisionId),
+            scope=TripScope(fields=mapOf(cafe.currentRevisionId to setOf("name","address"))))
+        val answer=send("answer",build(narrow))
+        assertTrue(answer.allowedActions.isEmpty())
+        assertEquals("雪灯工房",answer.trip!!.fields.single().value)
+        val personal=build(chosen.copy(target=null,goal="LIBRARY"))
+        val library=send("library",personal)
+        assertNull(library.trip)
+        assertEquals(refs,personal.libraryFields().map{it.version}.toSet())
+        assertEquals(PLACE_SELECTION,library.sources.single().purpose)
+        val selectedGoogle=origin.copy(placeVersions=setOf(google.currentRevisionId))
+        assertTrue(runCatching{build(selectedGoogle)}.isFailure)
+        val mask=TripScope(risk=true,fields=mapOf(google.currentRevisionId to setOf("name")))
+        val projected=send("google",build(selectedGoogle.copy(scope=mask))).trip!!.fields.single()
+        assertTrue(projected.value=="函館山"&&"Fixture" in projected.attribution)
+        val pack=build(pair.copy(mode="PACKAGE",placeVersions=refs))
+        val returned=send("package",pack)
+        assertEquals(pair.stops,returned.trip!!.nodes.map{it.uid}.toSet())
+        val zip=TripArchive.read(File(evidence,"package/journey.yohaku-trip"),dir)
+        assertFalse(zip.header.places.any{it.version==hidden.currentRevisionId})
+        assertTrue(zip.header.places.map{it.version}.containsAll(refs))
+        assertTrue(runCatching{build(origin.copy(placeVersions=setOf(newKey())))}.isFailure)
+        // Merge the old identity away. An explicitly opened historical detail must still
+        // disclose only that revision, including when it is no longer on the itinerary.
+        val keep=places.currentLibrary(b).first().single{it.place.id==google.id}
+        commitMatch(previewMatch(keep,localOther=shop.id),MatchDecision(google.id,shop.id))
+        assertEquals(google.id,places.canonical(b,shop.id))
+        assertFalse(libraryVersions(b).any{it.id==shop.currentRevisionId})
+        val historical=narrow.copy(target=state(b,a).trip)
+        val old=send("historical",build(historical))
+        assertEquals(shop.currentRevisionId,old.trip!!.fields.single().version)
+        assertEquals("雪灯工房",old.trip.fields.single().value)
+        assertTrue(old.trip.nodes.isEmpty()&&old.allowedActions.isEmpty())
+        val libraryOld=build(historical.copy(target=null,goal="LIBRARY"))
+        assertEquals("雪灯工房",libraryOld.libraryFields().single().value)
+        val historyPack=build(historical.copy(mode="PACKAGE",dates=setOf(day),stops=setOf(x.id)))
+        val contents=TripArchive.read(historyPack.files.single{it.meta.role=="TRIP"}.file,dir)
+        assertEquals("雪灯工房",contents.header.places.single{it.version==shop.currentRevisionId}.values().name)
+    }
+
     @Test fun eightDays()=runTest{b,a,dir->
         val own=listOf("雪灯珈琲店","札幌市時計台","赤れんが庁舎","北一硝子三号館","札幌市資料館と雪景色を眺めながら冬の北海道の歴史をたどる特別展示とガイド付き見学")
             .mapIndexed{i,name->savePlace(b,null,PlaceFields(name,latE7=431123456+i,lngE7=1411123456+i),Preference(),Tags(),addTo=a)}
@@ -457,7 +707,7 @@ class TravelRepairTest{
         val spa=save("登別温泉")
         val station=save("札幌駅")
         val hill=save("函館山",building)
-        save("六花亭本店")
+        val cafe=save("六花亭本店")
         savePlace(b,null,PlaceFields("家",latE7=356800000,lngE7=1397600000,phone="0134-555-1234"),Preference(),Tags(),addTo=a)
         val s=state(b,a)
         fun stop(p:Place,name:String,time:String,date:String=next)=Stop(date=date,title=name,
@@ -486,7 +736,7 @@ class TravelRepairTest{
         checkNames("2 favourite",mention,"六花亭本店")
         assertEquals(named.request,mention.request)
         assertEquals(listOf("食堂"),mention.context.trip!!.fields.map{it.value})
-        val full=build(named.copy(mode="PACKAGE"))
+        val full=build(named.copy(mode="PACKAGE",placeVersions=setOf(cafe.currentRevisionId)))
         checkNames("3 package",full,null)
         assertTrue(full.context.trip!!.nodes.single().uid==first.id)
         assertTrue(TripArchive.read(full.files.single{it.meta.role=="TRIP"}.file,dir).header.places.any{it.values().name=="六花亭本店"})
@@ -575,7 +825,7 @@ class TravelRepairTest{
         val pack=checkRequest("PACKAGE",req.copy(mode="PACKAGE"),"六花亭本店")
         val archive=TripArchive.read(pack.files.single{it.meta.role=="TRIP"}.file,dir)
         assertFalse(archive.header.places.any{it.fields.any{f->f.origin=="GOOGLE_PLACES"}})
-        val selected=prepare(req.copy(mode="PACKAGE",scope=TripScope(risk=true,fields=mapOf(cafe.currentRevisionId to setOf("name"),
+        val selected=prepare(req.copy(mode="PACKAGE",placeVersions=setOf(cafe.currentRevisionId),scope=TripScope(risk=true,fields=mapOf(cafe.currentRevisionId to setOf("name"),
             spa.currentRevisionId to emptySet()))))
         assertTrue(selected.mentions.isEmpty())
         val chosen=TripArchive.read(selected.files.single{it.meta.role=="TRIP"}.file,dir)
@@ -629,7 +879,9 @@ class TravelRepairTest{
         val s=state(b,a)
         check(applyPlan(previewPlan(s,s.plan.insert(x).insert(y))))
         val t=state(b,a).trip
-        val req=TravelRequest(b,t,"冬","改","PLAN","PACKAGE","zh",setOf(day),setOf(x.id,y.id))
+        // The proposed replacement must be explicitly included as a read-only reference.
+        val req=TravelRequest(b,t,"冬","改","PLAN","PACKAGE","zh",setOf(day),setOf(x.id,y.id),
+            placeVersions=setOf(other.currentRevisionId))
         val u=outbound(app,req,emptyList(),dir)
         val original=TripArchive.read(u.files.single{it.meta.role=="TRIP"}.file,dir)
         assertTrue(original.work.nodes.all{it.photos.isEmpty()})

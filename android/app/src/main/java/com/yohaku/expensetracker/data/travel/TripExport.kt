@@ -42,6 +42,15 @@ internal suspend fun TravelRepository.locations(t:Trip,plans:List<Itinerary>,fav
     return revisions.chunked(400).flatMap{places.pinned(t.bookId,it)}
 }
 
+/** A displayed historical revision is a read-only reference. Never follow an alias to a newer revision. */
+internal suspend fun TravelRepository.withPinned(b:String,visible:List<PlaceRevision>,selected:Set<String>):List<PlaceRevision>{
+    val missing=selected-visible.map{it.id}.toSet()
+    if(missing.isEmpty())return visible
+    val rows=missing.chunked(400).flatMap{places.pinned(b,it)}
+    require(rows.size==missing.size){"地点版本已变化，请重新选择 / 場所の版が変わりました。選び直してください"}
+    return visible+rows
+}
+
 internal fun Asset.authorize(purpose:Use,confirmed:Boolean,risk:Boolean):Boolean {
     if(!confirmed||attribution.isBlank())return false
     // A separate per-file authorization permits a personal original, never a provider override.
@@ -98,7 +107,7 @@ suspend fun TravelRepository.writeTrip(t:Trip,scope:TripScope,file:File,purpose:
     writeProjectedTrip(t,scope,file,purpose,rememberExport,null)
 
 internal suspend fun TravelRepository.writeProjectedTrip(t:Trip,scope:TripScope,file:File,purpose:Use,rememberExport:Boolean,
-    reviewName:NameReview?):TripPackage=withContext(Dispatchers.IO){
+    reviewName:NameReview?,allowed:Set<String>?=null):TripPackage=withContext(Dispatchers.IO){
     ledger.mediaWrites.withLock {
         val (b,a)=t
         val source=db.withTransaction{
@@ -113,13 +122,14 @@ internal suspend fun TravelRepository.writeProjectedTrip(t:Trip,scope:TripScope,
             }
             require(versions.size==scope.versions.size+1)
             val tripAssets=places.assets(b,a).first()
-            val pinned=locations(t,versions.values.toList())
+            val pinned=withPinned(b,locations(t,versions.values.toList()),allowed.orEmpty())
             val extra=tripAssets.filter{it.id in scope.assets}.mapNotNull{it.placeId}.distinct().filter{place->pinned.none{it.placeId==place}}
             val revs=pinned+extra.mapNotNull{places.get(b,it)?.currentRevisionId}.chunked(400).flatMap{places.pinned(b,it)}
             val tags=places.tags(b,a).first()
             val favorites=places.favorites(b,a).first()
-            val view=sharing(revs,scope,purpose,reviewName)
-            val selectedScope=scope.copy(fields=view.masks)
+            val disclosure=if(allowed==null)scope else scope.copy(fields=scope.fields+
+                revs.filter{it.id !in allowed}.associate{it.id to emptySet<String>()})
+            val view=sharing(revs,disclosure,purpose,reviewName)
             val required=locations(t,versions.values.toList(),false).map{it.id}.toSet()+extra.mapNotNull{places.get(b,it)?.currentRevisionId}
             val locations=revs.filter{it.id in required||!view.fields[it.id].isNullOrEmpty()}.map{r->
                 val fields=view.fields.getValue(r.id)
@@ -129,6 +139,8 @@ internal suspend fun TravelRepository.writeProjectedTrip(t:Trip,scope:TripScope,
                     note=if(r.id in scope.notes)view.checked(it.note) else "",reservation=if(r.id in scope.references)view.checked(it.reservation) else "")},
                     if(fields.isEmpty())emptyList()else groups.tags.map(view::checked),if(fields.isEmpty())emptyList()else groups.groups.map(view::checked),if(fields.any{it.origin=="GOOGLE_PLACES"})places.listing(b,r.placeId)?.delisted else null)
             }
+            // Do not list the versions of omitted favourites in a cloud manifest.
+            val selectedScope=scope.copy(fields=if(purpose==Use.CLOUD)view.masks.filterKeys{key->key in required||!view.fields[key].isNullOrEmpty()}else view.masks)
             val referenced=versions.values.flatMap{plan->plan.orders.flatMap{it.people+it.segments.flatMap{s->s.seats.keys}}+
                 plan.tickets.flatMap{it.people+it.proofs.mapNotNull{q->q.member}+it.uses.map{u->u.member}}+plan.costs.flatMap{it.quote.portions.flatMap{p->p.shares.keys+listOfNotNull(p.payer)}}}.toSet()
             val members=details.members.filter{it.active||it.id in referenced}.associate{it.id to it.uid}

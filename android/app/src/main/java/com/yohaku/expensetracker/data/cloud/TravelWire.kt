@@ -56,13 +56,21 @@ data class TravelSource(val file:File,val meta:SourceDescriptor)
 @Serializable data class TravelAuthorization(val context:TravelContext,val baseline:TravelWork?,val sources:List<SourceDescriptor>,val profile:TravelProfile?=null,
     val packageScope:TripScope?=null,
     // Only previously authorized credit lines, never the private excerpts or consent state.
-    val credits:Map<String,String> = emptyMap())
+    val credits:Map<String,String> = emptyMap(),
+    val libraryFields:List<com.yohaku.expensetracker.domain.travel.ProjectedField> = emptyList())
 internal fun TravelUpload.creditText()=files.filter{it.meta.purpose==PLACE_CREDITS}
     .associate{it.meta.name to mentions.attributions()}
 // Review data stays in local drafts. Consent belongs to one review session, never to the wire.
 @Serializable data class TravelMention(val source:String,val name:String,val excerpt:String,val index:Int=0,
     val credits:List<String> = emptyList())
 
+internal const val PLACE_SELECTION="PLACE_SELECTION"
+internal val SourceDescriptor.placeOnly get()=purpose==PLACE_CREDITS||purpose==PLACE_SELECTION
+internal fun TravelUpload.libraryFields():List<com.yohaku.expensetracker.domain.travel.ProjectedField>{
+    val source=files.singleOrNull{it.meta.purpose==PLACE_SELECTION}?:return emptyList()
+    require(context.trip==null&&context.goal=="LIBRARY"&&sha256(source.file)==source.meta.sha256)
+    return commandJson.decodeFromString(source.file.readText())
+}
 internal const val PLACE_CREDITS="PLACE_ATTRIBUTION"
 internal fun Collection<TravelMention>.attributions()=filter{it.credits.isNotEmpty()}.flatMap{m->
     m.credits.map{credit->m.name+" — "+credit}
@@ -83,7 +91,7 @@ data class TravelUpload(val context:TravelContext,val title:String,val request:S
 }
 
 internal val TravelAuthorization.requiresGoogleReview get()=sources.any{it.purpose==PLACE_CREDITS} ||
-    packageScope?.risk==true || context.trip?.fields.orEmpty().any{it.origin=="GOOGLE_PLACES"}
+    packageScope?.risk==true || libraryFields.any{it.origin=="GOOGLE_PLACES"} || context.trip?.fields.orEmpty().any{it.origin=="GOOGLE_PLACES"}
 internal fun TravelSubmission.auth()=readCommandDocument<TravelAuthorization>(context)
 internal fun TravelContext.digestValue()=digest(JsonObject(encoded(this).jsonObject-"contextDigest"))
 internal fun TravelSeal.validate(request:SealRequest,task:String){
@@ -104,15 +112,14 @@ internal fun TravelAnswer.validate(sub:TravelSubmission,remote:CloudTask){
         taskId==remote.id&&book_id==c.book_id&&tripUuid==c.trip?.tripUuid&&baseRootHash==c.baseRootHash&&
         catalog_digest==c.catalogDigest&&context_digest==c.contextDigest&&c.digestValue()==context_digest&&
         java.util.UUID.fromString(plan_id).toString()==plan_id){"结果与封存输入不符 / 結果が確定した入力と一致しません"}
-    val creditIds=auth.sources.filter{it.purpose==PLACE_CREDITS}.map{it.sourceUid}.toSet()
+    val creditIds=auth.sources.filter{it.placeOnly}.map{it.sourceUid}.toSet()
     require(evidence.none{it.sourceUid in creditIds}&&plan?.steps.orEmpty().none{it.input["sourceUid"]?.jsonPrimitive?.contentOrNull in creditIds}){
-        "地点署名不能作为订单凭证或行程证据 / 場所の帰属表示は予約の証明や旅程の根拠に使えません"}
+        "地点资料不能作为订单凭证或行程证据 / 場所の参考情報は予約の証明や旅程の根拠に使えません"}
     require(evidence.distinctBy{it.evidenceId}==evidence&&evidence.all{e->
         auth.sources.any{s->s.sourceUid==e.sourceUid&&s.sha256==e.sha256&&remote.files.any{it.id==e.fileId&&it.name==s.name&&it.role=="input"&&it.sha256==s.sha256}}&&e.locator.isNotBlank()
     })
     require(objects.all{o->o.evidenceIds.all{id->evidence.any{it.evidenceId==id}}})
-    val registry=TravelRegistry(c.allowedActions)
-    require(registry.catalogDigest==catalog_digest)
+    val registry=TravelRegistry.forSubmission(c)
     if(mode=="PACKAGE"){
         require(plan==null&&artifacts.size==2&&artifacts.map{it.role}.toSet()==setOf("TRIP","CHANGES")&&artifacts.distinctBy{it.artifactId}==artifacts)
         val limits=requireNotNull(auth.profile)
@@ -132,6 +139,16 @@ internal fun TravelAnswer.validate(sub:TravelSubmission,remote:CloudTask){
             plan.context_digest==context_digest&&plan.format=="yohaku.command-plan"&&plan.version==1)
         require((mode=="ANSWER")==plan.steps.isEmpty())
         registry.validate(plan.steps)
+        registry.placeVersions(plan.steps,c)
+        // References are not write grants, including when the returned uid happens to be a known local place.
+        for(step in plan.steps){
+            val uid=step.input["uid"]?.jsonPrimitive?.contentOrNull
+            if(uid!=null&&step.command in setOf("node.save","node.move","node.unplace"))
+                require(c.trip?.nodes?.any{it.uid==uid&&!it.locked}==true){"未授权修改该站点 / この予定の変更は許可されていません"}
+            if(step.command=="booking.attach")
+                require(c.trip?.orders?.any{it.uid==step.input["order"]?.jsonPrimitive?.contentOrNull}==true){
+                    "未授权使用该订单 / この予約は対象外です"}
+        }
         require(objects.all{o->o.stepId==null||plan.steps.any{it.id==o.stepId}})
     }
 }

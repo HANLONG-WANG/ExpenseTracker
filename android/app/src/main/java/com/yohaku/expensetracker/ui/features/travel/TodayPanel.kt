@@ -210,18 +210,9 @@ private fun AppViewModel.launchToday(t:Trip,today:Today,page:String){
 }
 @Composable internal fun PlanUi.TodayPanel(){
     val d=p.today(journeyNow(vm),t.defaultZone,selected=date)
-    val city=cities.find{it.id==day.city}?:cities.singleOrNull()
-    val context=LocalContext.current
-    val forecast by produceState<Forecast?>(null,t.bookId,date,city,stack.value){
-        if(city?.latE7!=null && "WEATHER" in city.coordUses.split(',')){
-            val point=GeoPoint(city.latE7/1e7,city.lngE7!!/1e7)
-            val key=listOf(t.bookId,date,city.id,city.coordVersion,city.rev,null,city.zoneId).joinToString("/")
-            value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){ForecastCache(context,key+"/"+city.coordUses.split(',')+"/"+point).read()}
-        }
-    }
-    val sunset=city?.latE7?.takeIf{"SUN" in city.coordUses.split(',')}?.let{
-        daylight(GeoPoint(it/1e7,city.lngE7!!/1e7),LocalDate.parse(date),ZoneId.of(city.zoneId)).set?.toInstant()?.clockAt(city.zoneId)
-    }
+    val city=dayCity(day)
+    val forecast=cityForecast(city,date)
+    val sunset=remember(city,date){city?.daySun(date)?.set?.plusSeconds(30)?.toInstant()?.clockAt(city.zoneId)}
     Column(Modifier.testTag("trip-overview"),verticalArrangement=Arrangement.spacedBy(6.dp)){
         TravelSection("D${d.number}/${p.days.size}",date+" · "+(city?.displayName()?:day.zone))
         YLink(travelText(R.string.travel_weather)+(sunset?.let{word(" · 日落 "," · 日没 ")+it}?:""),{show("weather")})

@@ -108,8 +108,39 @@ import kotlinx.serialization.json.*
     result?.let{TravelClaimPage(vm,it){result=null}}
 }
 
+internal data class CloudSeed(val days:Set<String> = emptySet(),val stops:Set<String> = emptySet(),
+    val versions:Set<String> = emptySet(),val proofPage:Int?=null)
+
+internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
+    val rows=nodes.filter{it.id in selected&&!it.system}
+    return CloudSeed(rows.map{it.date}.toSet(),rows.map{it.id}.toSet())
+}
+
+/** Open above the source page. No pop, navigation reset or commit of the parent's draft. */
+@Composable internal fun CloudStart(vm:AppViewModel,trip:Trip?,initial:FileTarget,tag:String,
+    seed:CloudSeed=CloudSeed(),asset:Asset?=null){
+    var active by remember{mutableStateOf(false)}
+    var file by remember{mutableStateOf<Incoming?>(null)}
+    YLink(if(asset==null)travelText(R.string.travel_cloud)else word("用原件办理","原本を使って依頼"),{
+        if(asset==null)active=true
+        else vm.execute({active=true}){
+            require(asset.origin=="MATERIAL"&&asset.bookId==initial.bookId)
+            val blob=asset.fileId?.let{requireNotNull(vm.repository.dao.file(initial.bookId,it))}
+            file=Incoming(newKey(),listOfNotNull(blob?.let{IncomingFile(asset.originalName,asset.mime,
+                vm.repository.mediaFile(it),it.size,it.checksum)}),asset.text)
+        }
+    },Modifier.testTag(tag))
+    if(active){
+        val selection=remember{seed}
+        val start=remember{initial}
+        val current=remember{trip}
+        val close={active=false;file=null}
+        TravelComposer(vm,start.bookId,current,start,file,seed=selection,back=close,done=close)
+    }
+}
+
 @Composable internal fun TravelComposer(vm:AppViewModel,book:String,target:Trip?,initial:FileTarget,
-    input:Incoming?=null,supplement:String?=null,back:()->Unit,done:()->Unit){
+    input:Incoming?=null,supplement:String?=null,seed:CloudSeed=CloudSeed(),back:()->Unit,done:()->Unit){
     val context=LocalContext.current
     val language=LocalLanguage.current
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -133,12 +164,23 @@ import kotlinx.serialization.json.*
     val selectedVersions by produceState<List<Itinerary>>(emptyList(),trip,scope.versions){
         if(target!=null&&trip!=null)value=listOf(trip!!.plan)+scope.versions.map{vm.travel.version(target,it)}
     }
-    val locations by produceState<List<PlaceRevision>>(emptyList(),selectedVersions){
-        if(target!=null&&selectedVersions.isNotEmpty())value=vm.travel.locations(target,selectedVersions)
+    var places by remember{mutableStateOf(seed.versions)}
+    val locations by produceState<List<PlaceRevision>>(emptyList(),selectedVersions,goal,book,places){
+        // Keep a deliberately chosen historical revision visible even after leaving PACKAGE.
+        val candidates=when{
+            supplement!=null->emptyList()
+            target!=null&&selectedVersions.isNotEmpty()->vm.travel.locations(target,selectedVersions)
+            target==null&&goal=="LIBRARY"->vm.travel.libraryVersions(book,false)
+            else->emptyList()
+        }
+        value=candidates+((seed.versions+places)-candidates.map{it.id}.toSet()).chunked(400).flatMap{vm.travel.places.pinned(book,it)}
     }
-    var days by remember{mutableStateOf(setOfNotNull(initial.date))}
-    var stops by remember{mutableStateOf(setOfNotNull(initial.from,initial.to))}
-    var orderIds by remember{mutableStateOf(if(initialGoal=="ORDER")setOfNotNull(initial.order) else emptySet<String>())}
+    val initialDays=seed.days+setOfNotNull(initial.date)
+    val initialStops=seed.stops+setOfNotNull(initial.from,initial.to)
+    val initialOrders=if(initialGoal=="ORDER")setOfNotNull(initial.order) else emptySet()
+    var days by remember{mutableStateOf(initialDays)}
+    var stops by remember{mutableStateOf(initialStops)}
+    var orderIds by remember{mutableStateOf(initialOrders)}
     var events by remember{mutableStateOf(emptySet<String>())}
     var authorized by remember{mutableStateOf(emptySet<String>())}
     var from by remember{mutableStateOf(initial.from)}
@@ -149,7 +191,12 @@ import kotlinx.serialization.json.*
     var review by remember{mutableStateOf<TravelUpload?>(null)}
     var ready by remember{mutableStateOf(input==null)}
     LaunchedEffect(input){
-        if(input!=null)vm.execute({ready=true}){pages=input.files.flatMap{it.pages()}}
+        if(input!=null)vm.execute({ready=true}){
+            pages=input.files.flatMap{it.pages()}
+            // Only the displayed PDF page starts selected, never the rest of the ticket file.
+            if(seed.proofPage!=null)skipped=pages.filter{it.input.mime=="application/pdf"&&it.index!=seed.proofPage}
+                .map{it.input.path to it.index}.toSet()
+        }
     }
     val files=rememberLauncherForActivityResult(OpenMultipleDocuments()){uris->
         if(uris.isNotEmpty())vm.execute{
@@ -160,7 +207,7 @@ import kotlinx.serialization.json.*
         }
     }
     val special=goal in TravelRegistry.individual
-    val goals=if(target?.enabled==false)listOf("trip.setEnabled" to word("重开旅行","旅を再開"))else listOf("PLAN" to word("整份行程","旅程全体"),"ORDER" to word("订单与票据","予約・チケット"),
+    val goals=if(target?.enabled==false)listOf("trip.setEnabled" to word("重开旅行","旅を再開"))else listOf("PLAN" to word("行程规划","旅程の計画"),"ORDER" to word("订单与票据","予約・チケット"),
         "PLACE" to word("地点收藏","場所の保存"))+if(target!=null)listOf("ROUTE" to word("一段交通","経路"))+
             TravelRegistry.individual.map{it to travelActionLabel(it)} else listOf("LIBRARY" to word("只存个人地点库","個人ライブラリのみに保存"))
     val selected=pages.filter{it.input.path to it.index !in skipped}
@@ -170,17 +217,34 @@ import kotlinx.serialization.json.*
         return
     }
     val plan=trip?.plan
+    val used=plan?.nodes.orEmpty().filter{it.id in stops&&it.date in days}.mapNotNull{it.revision}.toSet()+
+        plan?.orders.orEmpty().filter{it.id in orderIds}.flatMap{it.cloudVersions()}
+    val visible=used+places
     val caption=if(supplement==null)travelText(R.string.travel_cloud)else titleDefault
-    TravelDraft(caption,request.isNotBlank()||pasted!=input?.text.orEmpty()||pages.any{it.input !in input?.files.orEmpty()},busy,back){
+    TravelDraft(caption,title.isNotBlank()||request.isNotBlank()||pasted!=input?.text.orEmpty()||pages.any{it.input !in input?.files.orEmpty()}||
+        days!=initialDays||stops!=initialStops||orderIds!=initialOrders||goal!=initialGoal||
+        places!=seed.versions||scope!=TripScope()||events.isNotEmpty()||authorized.isNotEmpty(),busy,back){
         if(supplement==null){
-            TravelChoice(word("办理内容","依頼内容"),goal,goals){goal=it;mode="PLAN";orderIds=emptySet();authorized=emptySet();events=emptySet();scope=TripScope()}
+            TravelChoice(word("办理内容","依頼内容"),goal,goals){next->
+                if(next!=goal){
+                    if(next=="ROUTE"||goal=="ROUTE"||next in TravelRegistry.individual){days=emptySet();stops=emptySet();from=null;to=null}
+                    if(next=="ROUTE"||next in TravelRegistry.individual||target==null)places=emptySet()
+                    goal=next;mode="PLAN";orderIds=emptySet();authorized=emptySet();events=emptySet();scope=TripScope(fields=scope.fields.filterKeys{it in visible},risk=scope.risk&&visible.isNotEmpty())
+                }
+            }
             if(!special)TravelChoice(word("回件","結果"),mode,listOf("PLAN" to word("可编辑草案","編集可能な案"),"ANSWER" to word("只读检查","確認のみ"))+
-                if(target==null||goal!="PLAN")emptyList()else listOf("PACKAGE" to word("修改旅行包","旅行ファイルの修正"))){mode=it;scope=TripScope()}
+                if(target==null||goal!="PLAN")emptyList()else listOf("PACKAGE" to word("修改旅行包","旅行ファイルの修正"))){next->
+                    if(mode!=next){
+                        mode=next
+                        // Keep explicit exclusions across modes. Never carry a prior package's originals or notes.
+                        scope=TripScope(fields=scope.fields.filterKeys{it in visible},risk=scope.risk)
+                    }
+                }
             YField(word("任务名称","依頼名"),title,{title=it},placeholder=titleDefault)
             YField(word("要求","依頼内容"),request,{request=it},multiline=true,inputTag="travel-request",minLines=2,placeholder=word("想调整的安排","変更したい予定"))
             if(plan!=null&&target!=null){
                 TravelSection("01",word("授权范围","許可する範囲"))
-                if(mode=="PACKAGE")YText(word("整趟行程和清单随包发送，仅允许修改所选站点。","旅程全体とリストを送信し、選んだ予定のみ変更を許可します。"))
+                if(mode=="PACKAGE")YText(word("整包包含全程安排、预订、估价和清单。仅所选日期和未锁定站点可调整。","全日程・予約・見積もり・リストを送ります。変更できるのは選択した日と未固定の予定だけです。"))
                 if(goal=="ROUTE"){
                     val pairs=plan.days.flatMap{plan.stops(it.date).pairs()}
                     TravelChoice(word("区间","区間"),to.orEmpty(),pairs.map{(a,b)->b.id to (a.date+" · "+a.title+" → "+b.title)}){key->
@@ -190,19 +254,21 @@ import kotlinx.serialization.json.*
                 }else Fold(word("日期与站点","日付と予定"),days.size,goal in setOf("PLAN","ORDER")){
                     for(day in plan.days){
                         val ids=plan.stops(day.date).filterNot{it.system}.map{it.id}.toSet()
-                        YToggle(day.date,day.date in days,{days=days.toggle(day.date,it);stops=if(it)stops+ids else stops-ids},Modifier.testTag("travel-day-"+day.date))
-                        if(day.date in days)for(n in plan.stops(day.date).filterNot{it.system})YToggle(n.title,n.id in stops,{stops=stops.toggle(n.id,it)})
+                        YToggle(day.date,day.date in days,{on->
+                            days=days.toggle(day.date,on)
+                            // Choosing a destination day for saved places grants no existing stops.
+                            stops=if(!on)stops-ids else if(places.isEmpty())stops+ids else stops
+                        },Modifier.testTag("travel-day-"+day.date))
+                        if(day.date in days)for(n in plan.stops(day.date).filterNot{it.system})YToggle(n.title,n.id in stops,{stops=stops.toggle(n.id,it)},Modifier.testTag("travel-stop-"+n.id))
                     }
                 }
                 if(goal=="ORDER"&&plan.orders.isNotEmpty())Fold(word("已有订单","既存の予約"),orderIds.size,true){
-                    for(o in plan.orders.filter{it.state!="CANCELLED"})YToggle(o.title+" · "+o.date.orEmpty(),o.id in orderIds,{orderIds=orderIds.toggle(o.id,it)})
+                    for(o in plan.orders.filter{it.state!="CANCELLED"})YToggle(o.title+" · "+o.date.orEmpty(),o.id in orderIds,{orderIds=orderIds.toggle(o.id,it)},Modifier.testTag("travel-order-"+o.id))
                 }
-                val used=plan.nodes.filter{it.id in stops}.mapNotNull{it.revision}+plan.orders.filter{it.id in orderIds}.mapNotNull{it.revision}
-                PlaceScope(vm.travel,locations.filter{mode=="PACKAGE"||it.id in used},scope,Use.CLOUD){scope=it}
                 if(mode=="PACKAGE"){
                     val editions=trip!!.versions
                     if(editions.isNotEmpty())Fold(word("其他版本","ほかの版"),scope.versions.size){
-                        editions.forEach{v->YToggle(v.name.ifBlank{v.reason}+" · "+v.revision,v.id in scope.versions,{scope=scope.copy(versions=scope.versions.toggle(v.id,it),notes=emptySet(),references=emptySet(),fields=emptyMap())})}
+                        editions.forEach{v->YToggle(v.name.ifBlank{v.reason}+" · "+v.revision,v.id in scope.versions,{scope=scope.copy(versions=scope.versions.toggle(v.id,it),notes=emptySet(),references=emptySet())})}
                     }
                     PrivateFields(selectedVersions,scope){scope=it}
                     AssetScope(assets,scope){scope=it}
@@ -213,6 +279,18 @@ import kotlinx.serialization.json.*
                     records.forEach{e->YToggle(e.date+" · "+TravelPrice(e.amountMinor,e.currency).display(),e.id in events,{events=events.toggle(e.id,it)})}
                 }
             }
+            if(!special&&goal!="ROUTE"&&(target!=null||goal=="LIBRARY")){
+                val choices=locations.filter{it.id !in used||it.id in places}
+                if(choices.isNotEmpty())Fold(if(target==null)word("个人地点库","個人ライブラリ")else word("参考地点","参考にする場所"),
+                    places.size,seed.versions.isNotEmpty(),"travel-places"){
+                    for(r in choices)YToggle(r.fields.name+" · v"+r.seq,r.id in places,{on->
+                        places=places.toggle(r.id,on)
+                        if(!on)scope=scope.copy(fields=if(r.id in used)scope.fields+(r.id to emptySet())else scope.fields-r.id)
+                    },Modifier.testTag("travel-place-"+r.id))
+                }
+            }
+            val allowed=locations.filter{it.id in visible}
+            key(allowed){PlaceScope(vm.travel,allowed,scope,Use.CLOUD){scope=it}}
         }
         TravelSection("02",word("资料","資料"))
         if(!ready)YProgress()
@@ -238,16 +316,18 @@ import kotlinx.serialization.json.*
         YField(word("文字或链接","テキスト・リンク"),pasted,{pasted=it},multiline=true)
         val issue=supplement==null&&when{
             goal=="ROUTE"->from==null||to==null
-            mode=="PACKAGE"->stops.isEmpty()
-            target!=null&&mode=="PLAN"&&goal in setOf("PLAN","ORDER")->days.isEmpty()&&orderIds.isEmpty()
+            goal=="ORDER"&&selected.isNotEmpty()->false
+            mode=="PACKAGE"->days.isEmpty()
+            target!=null&&mode=="PLAN"&&goal in setOf("PLAN","ORDER")->days.isEmpty()&&orderIds.isEmpty()&&places.isEmpty()
             else->false
         }
         SheetDock{
             YButton(word("核对提交","送信内容を確認"),{
                 val chosen=selected
                 val localText=pasted
+                val checkedScope=scope.copy(fields=scope.fields.filterKeys{it in visible})
                 val r=TravelRequest(book,target,title.ifBlank{titleDefault},request.ifBlank{titleDefault},goal,mode,language,days,stops,
-                    events,from.takeIf{goal=="ROUTE"},to.takeIf{goal=="ROUTE"},scope,supplement,authorized,orderIds)
+                    events,from.takeIf{goal=="ROUTE"},to.takeIf{goal=="ROUTE"},checkedScope,supplement,authorized,orderIds,places)
                 vm.execute{
                     val sources=preparePages(chosen,dir).toMutableList()
                     if(localText.isNotBlank()){
@@ -256,7 +336,7 @@ import kotlinx.serialization.json.*
                     }
                     review=vm.travel.outbound(context,r,sources,dir)
                 }
-            },Modifier.testTag("travel-inspect"),primary=true,enabled=ready&&!busy&&!issue&&
+            },Modifier.testTag("travel-inspect"),primary=true,enabled=ready&&!busy&&!issue&&(supplement!=null||target?.enabled!=true||plan!=null)&&
                 (supplement!=null||request.isNotBlank())&&(input==null&&supplement==null||selected.isNotEmpty()||pasted.isNotBlank()))
         }
     }
@@ -342,6 +422,7 @@ import kotlinx.serialization.json.*
             }
         }
         if(u.supplement==null)c.trip?.let{trip->
+            if(trip.days.isNotEmpty())YText(trip.days.joinToString(" · "))
             YText(trip.name+" · R"+trip.planRev)
             trip.orders.forEach{YText(it.title+" · "+it.date.orEmpty())}
             trip.nodes.forEach{YText(it.date+" "+it.time.orEmpty()+" · "+it.title)}
@@ -368,7 +449,7 @@ import kotlinx.serialization.json.*
         }
         for((index,item) in visible.filter{it.meta.role!="GENERATED"}.withIndex()){
                 val (file,m)=item
-                val sourceLabel=if(m.purpose==PLACE_CREDITS)word("地点署名","場所の帰属表示")else m.containerUid?.let{key->
+                val sourceLabel=if(m.purpose==PLACE_SELECTION)word("所选地点","選択した場所")else if(m.purpose==PLACE_CREDITS)word("地点署名","場所の帰属表示")else m.containerUid?.let{key->
                     val index=visible.mapNotNull{it.meta.containerUid}.distinct().indexOf(key)+1
                     word("资料","資料")+" "+index+" · "+m.name.substringAfterLast('.').uppercase()
                 }?:if(m.role=="SOURCE")word("资料","資料")+" "+(index+1)+" · "+m.name.substringAfterLast('.').uppercase()
@@ -380,6 +461,7 @@ import kotlinx.serialization.json.*
                     PageImage(page,360)
                     Fold(word("放大核对","拡大して確認")){PageImage(page,1200)}
                 }
+                if(m.purpose==PLACE_SELECTION)remember(u){u.libraryFields()}.forEach{YText(it.labelWithSource())}
                 if(m.mime=="text/plain"&&m.bytes<64000)YText(file.readText())
                 if(m.role=="TRIP"){
                     if(packageCheck==null)YProgress()
@@ -400,7 +482,7 @@ import kotlinx.serialization.json.*
         if(u.supplement==null&&c.goal in TravelRegistry.individual){
             Flag(travelActionLabel(c.goal))
             c.trip?.selection?.let{facts->
-                for(v in facts.checks+facts.editions+facts.portions+facts.refunds+facts.reserves+facts.payments)YText(v.title+" "+(v.amount?.toString()?:""))
+                for(v in facts.checks+facts.editions+facts.portions+facts.refunds+facts.reserves+facts.payments)YText(v.title+" "+(v.amount?.let{minor->v.currency?.let{TravelPrice(minor,it).display()}?:minor.toString()}?:""))
                 if(facts.members.isNotEmpty())YText(word("匿名人数","匿名の人数")+" · "+facts.members.size)
             }
         }

@@ -180,3 +180,30 @@ Android 目录串行执行，Gradle 统一 --max-workers=2。JVM 用原包配置
 - N1 用原稿和当前行程中同天序的稳定日标识识别整趟平移。切换旧方案时默认按天序，手动关闭后按原日历核对。仅延长返程、改期时明确保留原日历均不开启。N2 恢复后继续使用已归属基线，只有从其他版本另存的补丁使用其共同稿。原回归把无额外修改时的误提示当作预期，现断言首次直接切到公园，撤销后另加午餐备注才要求选择，选保留时只保留备注。
 - /tmp/b9-checked.log 为串行 :app:connectedDebugAndroidTest（looks=all visual=true），TravelRevisionTest 4 项、R9Probe#plain、原 R8Probe#back 和 near、B9Ui 共 8 项通过。/tmp/b9-checked-R9Probe-plain.txt 的选区和两份当天方案、命名和自动版均首次切到公园且无误提示。/tmp/b9-checked-R8Probe-{back,near}.txt 与上一轮原输出逐字节一致。手账中文在活动表单顺延一天后，两种组合分别不动默认开关往返两次，再手动关闭开关核对日历预览。三主题中日文共 18 次切换均落在 2 月 11 日，原稿仍在 2 月 10 日。逐次记录 /tmp/b9-checked-B9Ui-defaultShift.txt，已查看 /tmp/b9-ui 的 48 张截图，拼图 /tmp/b9-journal.jpg、/tmp/b9-looks.jpg。
 - 首次运行中途 device offline，未计通过。重启后仅清理本次新建 .b9q26815travelqa 和测试包再复跑，合成数据。移出临时探针至 /tmp/b9-probes 后，/tmp/b9-clean.log 的 :app:testDebugUnitTest --tests '*TravelPlanTest'（10 项）及 :app:compileDebugAndroidTestKotlin 通过。/tmp/b9-initial1.txt 与 /tmp/b9-final-reset.txt、/tmp/b9-pkgs.txt 与 /tmp/b9-pkgs-end.txt 分别一致，已还原 1170×2532 / 480 / 1.0 并关闭模拟器。本次只影响本机默认选择与合并，未改存储、工作台或协议，未重复完整矩阵、窄屏、实体机及线上验证。
+
+## 全局回修 · M2、N3、N5
+
+基线 `cd73f76f`，保留 E 的回修和全局进度。证据目录 `/tmp/travel-b-m2.JzZZlCVg/`，本轮以工程测试 XML 和下述结果为准，早期离线片段未计候车，已在工程中纠正。
+
+- **M2**　PlanVersions 在本地时段、起终点、附加锁点、固定班次、已到访和预约之间试排。先试有实据的方向、日期、地点都相符的路段。有可量化改进时不受其他缺段候选影响。没有实测改进且区域方案缺资料时，按已存城市键稳定分组，保留无区域站的位置。甲乙丙丁各停 20 分、原序步行各 10 分，即使接上锁定 12:00 午餐，仍建议甲丙乙丁，列甲→丙、丙→乙、乙→丁待查，保留午餐位置与时刻。VersionsUi、PlanHost 的建议和核对均不把缺段小计当作节省，仍走原预览事务及短期撤销。
+- **时间与费用**　09:20 离开，手填 10 分到 09:30，300 日元。09:30 发车、09:36 抵达的合成班次含缓冲共候 10 分、乘 6 分，合计 16 分。默认保留前者，费用优先可见多用 6 分、晚抵 6 分、少 120 日元。换乘已在班次起止内，缓冲从发车前等待中扣除后只计一次。费用排序沿用预览的活动预算口径、分摊、实付及待核状态。可使用手填和已采纳的获准班表路段（当前本机岩宇覆盖有限）。TravelSearch 的 Google 步行矩阵仅作插入点会话对照，未引入优化排序或写库。
+- **N3、N5**　PlanBoard、ServicePages、TodayPanel、OnlinePlace 从当日城市或已有地点城市取获准坐标，按地点版本展示保存的评分和署名。日落用当地时区，天气只读对应缓存，点开后仍需本人主动查询。PlanEditing 与 PlanHost 将当日菜单和底部多选接入同一选中集、批处理与返回，未保存的日设置先确认放弃。保留独立的分享和办理入口扩展位置。
+- **衔接**　检查 TravelCommands 的 route.save / route.select、参考工作台 travel-plan.v1 及交接清单。只调整本地推算与展示，未改办理授权、上传、协议、Room 或备份格式。交接包 MANIFEST 的 72 项文件哈希一致。同步两个 README、travel-plan、implementation-spec、ui-implementation-map。
+
+### 复现与验证
+
+- 工程中单独加入 TravelOptimizationTest，先跑 `./gradlew --offline --max-workers=1 :app:testDebugUnitTest --tests '*TravelOptimizationTest'`，4 项均复现失败（baseline-gradle.xml）。修后同任务选 TravelOptimizationTest、TravelRouteCoverageTest、TravelPlanTest、JourneyTest，26/26 通过（unit/）。含反向、旧端点、异日、错过发车、缓冲、全团价与个人份额优先级。
+- 全程串行，`-I /tmp/travel-b-m2.JzZZlCVg/isolated.gradle :app:connectedDebugAndroidTest`，通过 `-Pandroid.testInstrumentationRunnerArguments.class` 筛选。最终默认参数 TravelPlanStorageTest、TravelRevisionTest、TravelServicesTest#damagedForecastCache、TravelMapFlowTest#dayToolsAndOptimization 合计 10/10（final.xml）。包括关闭并重开磁盘 Room 后核对生效班次、票价、耗时、撤销整份计划与拒绝重放旧请求。另验备份与版本恢复。UI 用隔离内存库，穿过生活、旅行、行程，双选后核对处理对象，确认前未写，应用重开和撤销均比对原计划。
+- TravelMapFlowTest#dayToolsAndOptimization 另以 `looks=all visual=true` 跑 384dp 三主题中日文（visual.xml、visual/），加 `language=ja narrow=true` 跑 320dp 日文 1.3（narrow.xml、narrow/）。实看 36 + 18 张，含日摘要、当日菜单、两站多选、区域建议、确认与价时差。TravelTestActivity 和弹层尺寸见两目录 windows.txt。视觉轮后仅将费用评分接到与预览相同的账务投影，默认仪器与 JVM 已复跑。
+- 自动启动曾报 SIGSEGV，改用 `-gpu host -no-snapshot-save` 并绑定当前设备。只用全新隔离包 `.tripbm2jzzzlcvga49`，地图和计费渠道关闭。runner 卸载后 before.txt 与 after.txt 均 20 项且逐字相同。未改系统、权限和输入法。退出日志有 `stop: Not implemented`，自启进程退出码 0，面板已解绑，设备清单复核停机。无运行中 Gradle 任务。未测实体机、真实预报、在线路线或评分请求、真实外发和计费，未构建交付包。
+
+## 全局复验回修 · S3、S4 与待安排架
+
+2026-12-29，基线 `cd73f76f` 加共享工作区既有增量（含 F 的 R1、D 的 S1/S2），证据根目录 `/tmp/travel-b-s34.AljOolhn/`。
+
+- **修前**　原 `TravelMapFlowTest.dayToolsAndOptimization` 在 320dp 日文大字小物主题点击第二站时超时（before.xml）。D 的同场用例中，待安排末尾「旅行收藏」逐字换行（before/probe.jpg）。只加列表定位和同城两站样例后，原界面显示两行多选工具条，原序有 10 分钟的路段、反向缺资料时只显示维持现状（before-scroll/probe.jpg）。
+- **S3**　PlanVersions 区分没有可交换站、时刻不足、其他顺序缺少路段时间、部分候选可比较、已比较未改善、区域建议和可计量的改进。VersionsUi 显示相应结果。候选的空缺独立于原序与建议的完整度，不进入费用、候车、缓冲或时间差。TravelOptimizationTest 覆盖同城和未填区域、部分路段、反向已知、锁点、分组和优先采用已知改进。比较范围仍为本地试排，不声称全局最优。
+- **S4**　PlanBoard 的单行工具条在窄屏或大字下采用带取消名称的关闭按钮、显示数量及完整可访问名称的编辑按钮和原 CloudStart。待安排架末尾按文字与箭头的固有宽度测量，保留 scheduled 别名根过滤及 pending 标签。TravelMapFlowTest 横滑到四个待安排收藏后的入口，进入旅行收藏再返回。按节点键滚到第二站，断言选中状态、三个操作同排且可点击，检查批处理两站，再滚回日标题优化。同步两个 README、产品和实现规格、UI 对照。
+- **实测**　串行 `./gradlew --offline --max-workers=1`，仪器加临时 `-I /tmp/travel-b-s34.AljOolhn/isolated.gradle`，仅新包 `.tripbs34aljoolhn`。定向 JVM 20/20（target/）。`:app:connectedDebugAndroidTest` 按类及方法筛选，`looks=all visual=true`，TravelTestActivity 384dp 中日文三主题通过（wide.xml、wide/），加 `language=ja narrow=true` 后 320dp 日文 1.3 三主题通过（small.xml、small/）。已查看两组 48 + 24 张图及窗口记录。缺段提示清晰，费用优先改为候车后晚抵 6 分、少付 120 日元，分组后 12:00 预约不动。TravelPlanStorageTest 4/4，包括重开和撤销。
+- **交汇**　D 的 retainedStopAndCorrectedListing 通过（narrow.xml，另含缩短日文提示前的窄屏全主题回归），旧站只出现一次。手账日文窄屏 TravelExchangeFlowTest 的 selectedScope 和 scheduleAfterMerge 2/2（scope.xml、scope/linked.jpg、scope/scope/）。真实多选带入两站，取消下午站后离线替身仅收到上午站。合并后已排收藏不重现，撤销后两张卡恢复。无协议字段或办理权限变化。交接清单 81/81，临时目录带示例运行 `node contract-test.mjs` 28/28（contract.log），生成工具定义与仓库一致。
+- **收尾**　未使用隔离脚本的常规全组 `:app:testDebugUnitTest` 和 Debug 应用、仪器 Kotlin/Java 源码编译均成功（gradle.log、unit/）。451 项中 450 通过，CsvParserTest.localSampleStatistics 未指定本地样本，按原条件跳过。git diff --check 通过。设备面板自动启动遇到 SIGSEGV，以 `-gpu host -no-snapshot-save` 自启。修前滚动复现途中实例退出，runner 报设备丢失，重新绑定后重跑，不计中断轮。before.txt、restart.txt、after.txt 各 20 项逐字一致。退出日志含 `stop: Not implemented`，退出码 0，复查停机并解绑。未改系统设置、权限或其他应用，未用真实资料、真实工作台、外发、计费或真机。未提版、提交、推送或生成交付包。

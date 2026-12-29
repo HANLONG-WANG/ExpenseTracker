@@ -351,10 +351,12 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             }
             val trip=trips.find{it.enabled && it.activityId==tripId &&
                 snapshot.features?.activityMode==true && snapshot.availableActivities.any{a->a.id==tripId}}
-            var selectedTravelDay by rememberSaveable(book.id,tripId,trip?.tripUuid){mutableStateOf<String?>(null)}
+            // Room emits the trip after the first restored composition. Do not consume
+            // the saved trip state under the temporary null identity.
+            var selectedTravelDay by key(book.id,tripId,trip?.tripUuid){rememberSaveable{mutableStateOf<String?>(null)}}
             val travelDay=selectedTravelDay?.takeIf{trip!=null && it in trip.reviewedStart..trip.reviewedEnd}
-            var tripTab by rememberSaveable(book.id,tripId,trip?.tripUuid){mutableStateOf("overview")}
-            var adding by rememberSaveable(book.id,trip?.tripUuid){mutableStateOf(false)}
+            var tripTab by key(book.id,tripId,trip?.tripUuid){rememberSaveable{mutableStateOf("overview")}}
+            var adding by key(book.id,tripId,trip?.tripUuid){rememberSaveable{mutableStateOf(false)}}
             val tripPages=key(book.id,trip?.tripUuid){rememberSaveableStateHolder()}
             val groupScroll=rememberSaveable(if(placesPage)"life" else pageGroup,book.id,saver=ScrollState.Saver){ScrollState(0)}
             val scrollRoute=if(placesPage && tripId!=null)"life/$tripId" else baseRoute
@@ -407,7 +409,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         if(snapshot.draft!=null)sheet="existing-draft"else startRequestedEntry(snapshot)
                     }
                 }
-                CompositionLocalProvider(LocalPlan provides plan,LocalPageBack provides pageBack,LocalPageDock provides pageDock,
+                CompositionLocalProvider(LocalPlan provides plan,LocalPlaceRecord provides ::openRecord,LocalPageBack provides pageBack,LocalPageDock provides pageDock,
                     LocalTravelDay provides travelDay, LocalSelectTravelDay provides {selectedTravelDay=it}) {
                 val detailAccount=snapshot.accounts.find{it.id==selectedAccountId}
                 // Pages listing every record own a lazy list instead of the shared scrolling column.

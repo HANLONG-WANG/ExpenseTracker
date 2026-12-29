@@ -68,3 +68,21 @@ Android 目录内串行运行 Gradle。API 36 模拟器用 -gpu host。仪器命
 - **B2**　TransferReview.kt 与 MonthlyScreens.kt 共用已知模板，CloudScreens.kt 只展示目标账户、原文与文件，未知模板保留原文。旅行用资料编号、类型与页码。TravelWire.kt 的本机授权随新提交保留已同意的署名原文，历次补件分别保存。旧授权从原副本核验，无法核对则停办。核对界面不重写任务或原请求，不保存风险勾选。CloudContractTest 覆盖新旧说明和多行用户内容。
 - **三条建议**　确认只忽略任务更新时间，其他变化仍要求重新核对。已有远端任务缺副本时，在用户确认及本地授权检查后只读核实文件，未建单的任务仍须先核齐本机文件。月评按提交时的快照与协议文件仅还原摘要、长度都一致的副本，版本不符或个人补件可从「补回原文件」选择同一内容。补回不提交、不删除历史，不用现账重算。两处 README、产品和实现规格、UI 对照与双方交接说明已同步，72 项交接摘要相符，工作台协议未改。
 - **实测**　/tmp/g1follow.NHBQKstX/。首次 data.log 的月评夹具跳过币种协商，改为正常上传第三件后中断。最终 verified.log、verified.xml 为 CloudRestoreTest、TripCloudTest.selectedPageSealResumeClaimApplyUndo、TravelRepairTest.googleNameDisclosure 共 4 项通过。s24.log 另含 TravelExchangeFlowTest.restoredTaskReview 共 5 项通过，narrow.log 窄屏 1 项通过。TravelTestActivity 内设 384dp 三主题双语和 320dp 日文 1.3，looks=all visual=true，复看 s24-zh.jpg、s24-ja.jpg、narrow.jpg 共 27 张原图，含流水和带图、地名及署名的旅行，确认前后按钮状态。unit.log 三项 JVM 通过，原配置仪器源码编译通过。月评手动补件实测仓储读入合成文件，未操作外部系统文件提供方。每轮全新包名，串行离线运行，无真实外发。模拟器在外观测试结束后退出，最后一轮重启后核对临时包无残留并关闭，未改系统配置。
+
+## 全局首审回修 · M4、N7、N1
+
+本轮基于 cd73f76f 与 E、B、D、F 的既有工作区变更。证据目录 `/tmp/travel-a-m4.Z6Yvr6Bi/`，离线串行 Gradle，测试后缀 `.tripaam4z6yvr6bi`，合成账本和原件。只使用 TravelTestActivity 的窗口配置，未改设备尺寸、权限和输入法。
+
+- 修前 `beforeUI/travel-d/` 和 `beforeUI/results.xml` 复现收藏详情缺少 D3 09:37 站次、关联预订和到访消费。原件是测试生成的 JPY 580 图片。修前 `before.xml` 的普通文件阻挡建目录，原接口抛出 IllegalStateException。
+- 收藏、地图、时间线、回顾、历史到访和本机搜索共用 PlaceDetail。PlaceTrip 的工作计划按保留根和别名取有效日、站次与关联订单，时间按时间线计算，关联多站的同一报价只列一次。当前资料和偏好读保留根，历史地图、署名、照片、云端选择按原版本和地点。节点编辑沿用原订位、锁定及到访规则。原流水沿用已有详情和小票预览。
+- 到访按可见活动分开，沿用费用口径、退款净额与使用日。分期先匹配确切站次，再看唯一修订或已确认分店，同日不明确的消费按地点单列。按到访、日期和付款键合并分配。切换账本不复用旧旅行。没有新建账务事实或修改已有的 Room 63、协议、任务重连或交付版本。
+- RestoreFiles 提交前 mkdirs 与 renameTo 返回 false 归为 FILE，沿用双语文件读写和剩余空间提示。未改提交标志、回滚、旧代次和提交后续清。测试同时用真实受阻路径、缺少准备文件、已提交清理和中断恢复。
+
+### 同一批回修的实测与边界
+
+- 在 android 下运行 `./gradlew --offline --no-parallel --max-workers=2 :app:testDebugUnitTest :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin`。正常工程配置，`final.log` 与 `final-results.txt` 记录 99 组 450 项，449 通过，仅跳过 CsvParserTest.localSampleStatistics 的可选本地样本。新增 PlaceTripTest 验证同日两次、同一付款多行分配、无明确到访的分店款和排除其他地点。BackupArchiveTest 6 项通过。
+- 仪器命令以 `./gradlew --offline --no-parallel --max-workers=2 -I /tmp/travel-a-m4.Z6Yvr6Bi/isolate.gradle :app:connectedDebugAndroidTest` 加 `-Pandroid.testInstrumentationRunnerArguments.class=…` 过滤。下列各目录有独立 results.xml，目录同名日志在上层。共 26 次通过，包含同一用例的不同外观和补验。未将被取消的 suite 计入结果。
+- TravelMapFlowTest.samePlaceFromLibraryMapTimelineAndReview 在 `looks=all visual=true` 下跑 384dp 三主题双语及 `narrow=true language=ja` 320dp 三主题 1.3 字号。查看 `wide/travel-d/{places,routes,receipts}.jpg` 和 `smallFinal/travel-d/{history,routes,receipts}.jpg` 及原图、windows.txt。核对 D3 09:37–10:37、停留 60 分、预计 JPY 2,000、标签与备注、12:00 预订、返回后位置、仅 D3 修改和原流水小票。小物主题含归并前的付款与修订。补验修订建立之后、下次更新之前保存的图片和站次固定照片，取下一修订时间作分界，照片本身没有独立版本成员表。新增两张不同图片后复跑小物中日文主尺寸及日文窄屏，见 `photos/travel-d/proof.jpg` 与 `photosSmall/travel-d/proof.jpg`。本次补验沿用 D 的合并关系和原署名，未重新跑无图主题。
+- `core/` 16 项含地点合并、旧编号与历史、已占用关联、备份恢复、G1 旧任务与 G2 预览归属、选区、回件、Pass 退款。TravelExchangeFlowTest.selectedScope 新增从资料版本点开已合并旧地点、暂存后离线提交，`core/scope/scope-magazine-zh-historical.json` 只有旧工房及其 USER 署名，没有当前地点、站次与订单。参考工作台在交接包目录运行 `TRAVEL_SCOPE_INPUT=/tmp/travel-a-m4.Z6Yvr6Bi/core/repair/scope node contract-test.mjs`，九组手机输入、27 项合同通过（final-contract.log），交接清单 77/77 摘要相符。
+- `routes/travel-d/layer.jpg` 暴露状态恢复时从地图退回总览。NativeApp 将选日、标签和添加面板按账本、活动与 tripUuid 区分保存，避免 Room 初始空值消耗待恢复状态。`map/` 原 itineraryAndMap 流程通过，含状态重建、图层、评分、附近搜索与插入。`backup/` 4 项含当日优化、关联与合并、活动往返、文件错误弹层。`prompt/backup-visual/proof.jpg` 单独以 looks=all visual=true 复核中日文三主题文件错误。提示层以模拟 ENOSPC 验证，文件返回 false 和回滚在 JVM 验证，未真实写满设备。
+- 早期出现模拟器启动 SIGSEGV、中途离线、旋转小票缩略图嵌套滚动卡住、综合运行进程中断。采用 -gpu host 重启，只关闭本轮隔离测试包，滚动外层后验证缩略图可见并使用原点击语义，按上列分组复跑。最终 before.txt 与 after.txt 各 20 行，逐字相同。只关闭本轮启动的模拟器，退出码 0，保存快照后日志另有 stop: Not implemented。复核 booted=false、面板无打开设备。无真实网络、真实用户数据、物理机、TalkBack、发布或部署验证。未停 Gradle 守护进程，未提交或推送。

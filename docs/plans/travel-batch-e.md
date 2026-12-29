@@ -82,3 +82,12 @@ Android 实施基线为 `bc1ad60f5c120aa6366e327a2280c67b1d2f816a`，Room 60 →
 `unit-final.log`、`unit/` 为 27/27 定向单测。`accept.xml`、`accept.log` 3/3 通过，覆盖 JourneyIntentTest 的 secondStepsAndDraft（另检查单项外币核销草稿的 5200）、coldWarmAndCrossBook 与 TravelMoneyFlowTest.combinedOrderAndCorrections。`visual.log`、`visual.xml`、`visual/` 对应 looks=all、visual=true，已查看三主题中日文 36 张图，包括三个二步表单、上传、合付保存和重开。使用真实 MainActivity 和 AVD 原有 1170×2532 窗口，未重跑无关外观矩阵。无实际上传、联网、通知投递、日历写入、权限变更或桌面固定操作，未测真机与杀进程。
 
 面板初启 SIGSEGV，按项目要求以 -gpu host 启动并绑定同一 AVD。绑定的 agent-device apps --all 返回 20 项，before 与 after 的文本、JSON 各自逐字一致，均不含隔离包。仅关闭本轮模拟器。写入 default_boot 快照后出现 `stop: Not implemented`，进程退出码 1，device_list 复核 AVD 已停机，随后已从本线程面板解绑。无剩余 Gradle 任务，未停守护进程。未提交、推送、改版号或发布。
+
+## 全局回修 · M1 与本机日历入口
+
+基线 `cd73f76f`，证据目录 `/tmp/e-global-G8ppZkUj/`。在同一合成用例上先复现再回归。付款 6000、有效乘次 4800、确认退款 1000，修前票夹 −200 而回顾 −1200（`before-pass.xml`）。两页现共用 `passSaving`，重开均为 −200 日元。超期的计划乘次 3000 不计入预计，已记乘次与有效期冲突或旧退款无法分摊时不报数。再退 1000，待核时两页都无确定金额，确认后重开均为 800。不改流水、三口径或备份格式。
+
+真实 API 36 Calendar Provider 仅在空日历环境以隔离包 `.tripeglobal4e24eda06d3943` 授权，`isolatedLocalCalendar=true` 显式启用。五个自建 LOCAL 日历全程禁同步，选择器仅列出两个可写且可见的日历，排除只读、隐藏、已删。经旅行设置选第二个，预览零写入，点击新增后仅有一条「预约」或「予約」，东京时间 12:00 至 12:30，无预约号和提醒。复查为已同步。外部改标题后预览冲突并保留外部值，解绑、还原标题并确认匹配后仍为同一事件。每轮清除自建事件与日历并核对清空，见 `visual/provider.txt` 和 `narrow/provider.txt`。未测真实账户、远端同步或真机。
+
+- `unit/` 单测 20/20，`accept.xml` 相关仪器 3/3。两次 `looks=all visual=true` 各 2/2，实看 `visual/` 384dp 中日文 37 张与 `narrow/` 320dp 日文 1.3 倍 18 张。均为 TravelTestActivity 窗口资源，未改系统显示设置。云端办理未引入字段，交接包 72 项哈希一致。
+- 隔离包已由 runner 卸载，`before.txt` 与 `after.txt` 20 项一致。面板初启 SIGSEGV 后以 `-gpu host -no-snapshot-save` 自启。退出时模拟器日志含 `stop: Not implemented`，进程返回 0，设备清单确认停机并解绑。无运行中 Gradle 任务。

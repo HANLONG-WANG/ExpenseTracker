@@ -45,6 +45,7 @@ internal class MapSelection {
     var fraction by mutableFloatStateOf(.42f)
     var region:VisibleBounds?=null
     var near by mutableStateOf<GeoPoint?>(null)
+    var nearRevision:String?=null
     var manualPin=false
     var pin by mutableStateOf<GeoPoint?>(null)
     var searchAfter by mutableStateOf<String?>(null)
@@ -109,7 +110,7 @@ internal class MapSelection {
     val lines=mutableListOf<Line>()
     val layers=m.layers
     for(n in nodes){
-        val category=place(n.place)?.fields?.category.orEmpty()
+        val category=(if(n.revision==null)place(n.place)?.fields else revisions[n.revision]?.fields)?.category.orEmpty()
         val station=category.contains("station") || category.contains("airport") || category in setOf("机场","空港","车站","駅")
         val layer=when{n.skipped->"skip";station->"station";n.kind.startsWith("STAY")||n.system->"hotel";n.kind=="TRANSPORT"->"station"
             else->"plan"}
@@ -121,7 +122,9 @@ internal class MapSelection {
             val num=if(dates.size>1)"D"+(dayOf(n)+1)+"·"+number(n) else number(n).toString()
             if(at!=null)points.add(Pin(n.id,label(n.date)+" · "+n.title,num,at,dayOf(n),icon))
             if(n.exitPlace!=null && exit!=null){
-                points.add(Pin("exit:"+n.id,label(n.date)+" · "+place(n.exitPlace)?.fields?.name,num,exit,dayOf(n),"arrow"))
+                val revision=p.orders.flatMap{it.segments}.find{it.id==n.segment}?.destinationRev
+                val title=if(revision==null)place(n.exitPlace)?.fields?.name else revisions[revision]?.fields?.name
+                points.add(Pin("exit:"+n.id,label(n.date)+" · "+title.orEmpty(),num,exit,dayOf(n),"arrow"))
                 if(at!=null && "line" in layers)lines.add(Line(listOf(at,exit),dayOf(n),"node:"+n.id,
                     arc=p.orders.find{it.id==n.order}?.segments?.find{it.id==n.segment}?.mode==Vehicle.FLIGHT))
             }
@@ -143,7 +146,7 @@ internal class MapSelection {
         }
     }
     if(!mini && ("free" in layers || m.panel=="fav"))for(v in favoritesHere) {
-        if(m.panel!="fav" && p.nodes.any{it.place==v.place.id && !it.skipped && it.date.isNotBlank()})continue
+        if(v.place.id in scheduled)continue
         v.fields.geo()?.let{points.add(Pin("fav:"+v.place.id,v.fields.name,"☆",it,4))}
     }
     val money=if(!mini && "cost" in layers)totals().points.filter{it.date in dates && it.kind=="ACTUAL"}else emptyList()
@@ -262,7 +265,7 @@ internal class MapSelection {
                     }
                 }
                 YTabs(listOf("plan" to word("行程","旅程"),"fav" to word("收藏","保存"),"near" to word("附近","周辺")),m.panel,"geo-tab"){
-                    if(it=="near"){m.near=active?.let{n->location(n)}?:view.center?:points.firstOrNull()?.at;m.searchAfter=active?.id;show("search")}
+                    if(it=="near"){m.near=active?.let{n->location(n)}?:view.center?:points.firstOrNull()?.at;m.nearRevision=active?.takeIf{location(it)!=null}?.revision;m.searchAfter=active?.id;show("search")}
                     else {m.panel=it;m.fraction=maxOf(m.fraction,.42f)}
                 }
                 key(m.panel){LazyColumn(state=list,modifier=Modifier.weight(1f).padding(horizontal=8.dp)){
@@ -300,7 +303,7 @@ internal class MapSelection {
                                 ListingBadge(vm,t.bookId,n.place)
                                 if(chosen)FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                                     YLink(word("编辑","編集"),{show("node",n.id)})
-                                    n.place?.let{id->YLink(word("地点","場所"),{show("place",id+"/"+n.revision)})}
+                                    n.place?.let{id->YLink(word("地点","場所"),{show("place",id+"/"+n.revision)},Modifier.testTag("map-place-"+n.id))}
                                     if(!p.locked(n))YLink(word("调整顺序","順番を変更"),{options="move"})
                                     YLink(word("添加","追加"),{show("add",n.id)})
                                     TicketLink(n)

@@ -2,6 +2,7 @@ package com.yohaku.expensetracker
 
 import android.graphics.Bitmap
 import com.yohaku.expensetracker.data.travel.usage.TravelMeter
+import com.yohaku.expensetracker.data.travel.share.*
 import com.yohaku.expensetracker.data.travel.transit.TransitStore
 import com.yohaku.expensetracker.domain.travel.*
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -96,6 +97,298 @@ class TravelMapFlowTest {
         val png=java.io.ByteArrayOutputStream().apply{image.compress(Bitmap.CompressFormat.PNG,100,this)}.toByteArray()
         val receipt=repo.importMedia(b,draft.mediaSession,"sample.png","image/png",receipt=true){png.inputStream()}
         return receipt.id
+    }
+
+    @Test fun retainedStopAndCorrectedListing()=withLedger{repo,vm,prefs,_->
+        val b=repo.createBook("复审",Currency.JPY,"objects","zh")
+        repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true))
+        repo.setActivityMode(b,true)
+        val a=repo.saveActivity(b,"北海道冬季旅行","2030-02-08","2030-02-10",null,true)
+        val r=vm.travel
+        check(r.commit(r.preview(b,a,TripAction.SAVE,TripSettings("Asia/Tokyo"))))
+        val typed=r.savePlace(b,null,PlaceFields("小樽運河",address="手填",latE7=431990000,lngE7=1410010000),Preference(note="夕方"),Tags(),addTo=a)
+        val state=r.state(b,a)
+        val stop=Stop(date="2030-02-10",title="小樽運河",time="09:37",minutes=60,mode="FLEX",place=typed.id,revision=typed.currentRevisionId,note="石橋")
+        check(r.applyPlan(r.previewPlan(state,state.plan.insert(stop))))
+        val api=TravelServices(Transport{req,_->
+            val id=req.url.pathSegments.last()
+            val name=when(id){"wrong"->"支店";"right"->"本店";else->"小樽運河"}
+            """{"id":"$id","displayName":{"text":"$name"},"formattedAddress":"$name 1","location":{"latitude":43.199,"longitude":141.001}}""".toByteArray()
+        },"ja")
+        suspend fun item(p:Place)=r.places.currentLibrary(b).first().single{it.place.id==p.id}
+        val online=r.saveFound(b,api.details("g1"),r.state(b,a).trip)
+        r.commitMatch(r.previewMatch(item(typed),localOther=online.id),MatchDecision(online.id,typed.id))
+        assertEquals(typed.id,r.state(b,a).plan.nodes.single().place)
+        assertEquals(online.id,r.places.favorites(b,a).first().single().placeId)
+        val current=r.state(b,a)
+        val scope=TripScope(fields=mapOf(typed.currentRevisionId to setOf("address"),online.currentRevisionId to setOf("address")),risk=true)
+        val share=PublicationChoice("objects",false,setOf(stop.date),setOf(stop.id),emptySet(),listOf(Chapter.PLACE),scope)
+        val publication=r.publication(context,current.trip,share)
+        assertTrue(publication.blocks.any{it.title=="手填"})
+        assertFalse(publication.blocks.any{"小樽運河 1" in it.title+it.detail})
+        val main=r.savePlace(b,null,PlaceFields("本店"),Preference(),Tags())
+        for(id in listOf("wrong","right"))r.commitMatch(r.previewMatch(item(main),api.details(id)),MatchDecision(id))
+        val former=runCatching{r.saveFound(b,api.details("wrong"))}.exceptionOrNull()
+        assertTrue(former?.message.orEmpty().contains("此编号曾关联"))
+        val wrong=api.details("wrong")
+        val review=requireNotNull(r.reviewFormer(b,wrong))
+        assertTrue(review.canSeparate)
+        assertFalse(review.copy(records=review.records.map{it.copy(delisted=1L)}).canSeparate)
+        assertFalse(review.copy(result=wrong.copy(moved="moved")).canSeparate)
+        assertEquals(main.id,review.originals.single().place.id)
+        val saved=r.saveSearch(b,wrong,null,review,emptyList())
+        assertNotEquals(saved.id,main.id)
+        assertEquals(main.id,r.places.byGoogle(b,"right")!!.placeId)
+        assertEquals(saved.id,r.places.byGoogle(b,"wrong")!!.placeId)
+        assertTrue(runCatching{r.saveSearch(b,wrong,null,review,emptyList())}.isFailure)
+        ui.setContent{NativeApp(vm,haptics=RecordingHapticOutput())}
+        prefs.select(b)
+        ui.waitUntil(12000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+        ui.runOnIdle{vm.navigate("life")}
+        tap("activity-open-$a");tap("nav-plan");tap("day-3");tap("plan-shelf")
+        shot("retained-stop")
+        assertEquals(1,ui.onAllNodesWithText("小樽運河",useUnmergedTree=true).fetchSemanticsNodes().size)
+    }
+    @Test fun matchAndReview()=withLedger{repo,vm,prefs,_->
+        val response="""{"id":"fixture","displayName":{"text":"小樽運河"},"formattedAddress":"港町 1",
+            "location":{"latitude":43.201,"longitude":141.0},"businessStatus":"OPERATIONAL"}"""
+        val api=TravelServices(Transport{request,charge->
+            if(request.url.pathSegments.last()=="fixture"){
+                assertEquals(Sku.DETAILS_ENTERPRISE,charge.sku)
+                response.toByteArray()
+            }else{
+                assertEquals(Sku.TEXT_PRO,charge.sku)
+                """{"places":[$response]}""".toByteArray()
+            }
+        },"ja")
+        ui.setContent{androidx.compose.runtime.CompositionLocalProvider(
+            com.yohaku.expensetracker.ui.features.travel.LocalPlaceSearch provides api){
+            NativeApp(vm,haptics=RecordingHapticOutput())
+        }}
+        fun ready(tag:String){
+            ui.waitUntil(15000){
+                check(vm.error.value==null){vm.error.value.toString()}
+                ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() && !vm.busy.value
+            }
+        }
+        fun query(){
+            ready("place-remote-search")
+            ui.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("place-query"))).performTextReplacement("小樽")
+            ui.onNodeWithTag("place-remote-search").assertIsEnabled().performScrollTo()
+            InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(350,5000)
+            tap("place-remote-search")
+            try{ready("online-fixture")}catch(e:ComposeTimeoutException){shot("query-error");throw e}
+        }
+        for((theme,language) in testLooks(this@TravelMapFlowTest)){
+            val prefix="$theme-$language"
+            val b=repo.createBook("合成",Currency.JPY,theme,language)
+            repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true))
+            val r=vm.travel
+            val start=r.savePlace(b,null,PlaceFields("運河",address="手入力",latE7=432000000,lngE7=1410000000),
+                Preference(note="夕方",priority=2),Tags())
+            val other=r.savePlace(b,null,PlaceFields("小樽運河",address="港町 1"),Preference(note="朝",priority=3),Tags())
+            prefs.select(b)
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+            ui.runOnIdle{vm.navigate("places/"+b)}
+            tap("place-"+start.id)
+            tap("place-match-search")
+            query()
+            tap("online-fixture")
+            tap("place-remote-confirm")
+            ready("place-match-confirm")
+            assertNull(r.places.listing(b,start.id))
+            shot("$prefix-link")
+            tap("place-match-confirm")
+            ui.waitUntil(10000){!vm.busy.value && ui.onAllNodesWithTag("place-match-confirm").fetchSemanticsNodes().isEmpty()}
+            assertEquals(start.id,r.places.byGoogle(b,"fixture")!!.placeId)
+            tap("place-match-local")
+            tap("match-pick-"+other.id)
+            ready("place-match-confirm")
+            ui.onNodeWithTag("place-match-confirm").assertIsNotEnabled()
+            ui.onNodeWithTag("match-personal-PRIORITY-false").assertTextContains(if(language=="ja")"優先" else "优先")
+                .performScrollTo().performClick()
+            ui.onNodeWithTag("match-personal-PRIORITY-true").assertTextContains(if(language=="ja")"必ず行く" else "必去")
+            ui.onNodeWithTag("match-personal-NOTE-false").performScrollTo().performClick()
+            ui.onNodeWithTag("place-match-confirm").performScrollTo().assertIsEnabled()
+            shot("$prefix-merge")
+            tap("place-match-confirm")
+            ui.waitUntil(10000){!vm.busy.value && ui.onAllNodesWithTag("place-match-confirm").fetchSemanticsNodes().isEmpty()}
+            assertEquals(start.id,r.places.canonical(b,other.id))
+            val corrected=api.details("fixture").copy(id="right",fields=PlaceFields("運河",address="手入力"))
+            val local=r.places.currentLibrary(b).first().single()
+            r.commitMatch(r.previewMatch(local,corrected),MatchDecision("right"))
+            ready("place-version-"+r.places.get(b,start.id)!!.currentRevisionId)
+            tap("place-nearby")
+            query()
+            ui.onNodeWithTag("online-fixture").performScrollTo()
+            ui.onNodeWithText("111 m",substring=true).assertExists()
+            shot("$prefix-distance")
+            tap("online-fixture")
+            tap("save-online-place")
+            ready("former-confirm")
+            shot("$prefix-former")
+            val original=r.places.get(b,start.id)!!
+            tap("former-view-"+start.id)
+            ready("place-version-"+original.currentRevisionId)
+            ui.onAllNodesWithTag("sheet-close").onLast().performClick()
+            ui.waitForIdle()
+            assertNull(r.places.byGoogle(b,"fixture"))
+            tap("former-confirm")
+            ui.waitUntil(10000){!vm.busy.value && ui.onAllNodesWithTag("former-confirm").fetchSemanticsNodes().isEmpty()}
+            assertEquals(original,r.places.get(b,start.id))
+            assertEquals(start.id,r.places.byGoogle(b,"right")!!.placeId)
+            assertNotEquals(start.id,r.places.byGoogle(b,"fixture")!!.placeId)
+            assertEquals(2,r.places.currentLibrary(b).first().size)
+            ui.runOnIdle{vm.navigate("life")}
+        }
+    }
+
+    @Test fun samePlaceFromLibraryMapTimelineAndReview()=withLedger{repo,vm,prefs,media->
+        fun waitFor(tag:String)=ui.waitUntil(10000){
+            check(vm.error.value==null){vm.error.value.toString()}
+            !vm.busy.value && ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+        fun close(){ui.onAllNodesWithTag("sheet-close").onLast().performClick();ui.waitForIdle()}
+        ui.setContent{NativeApp(vm,haptics=RecordingHapticOutput())}
+        for((theme,lang) in testLooks(this@TravelMapFlowTest)){
+            val look="m4-$width-$theme-$lang"
+            val b=repo.createBook("旅",Currency.JPY,theme,lang)
+            repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true))
+            repo.setActivityMode(b,true)
+            val d1="2026-12-26"
+            val d3="2026-12-28"
+            val a=repo.saveActivity(b,"小樽",d1,d3,Money(Currency.JPY,50000),true)
+            repo.setActivityMode(b,true,a)
+            val r=vm.travel
+            val city=Cities.catalog(b)[1]
+            val zone="Asia/Tokyo"
+            assertTrue(r.commit(r.preview(b,a,TripAction.SAVE,TripSettings(zone,cities=listOf(city)))))
+            val old=PlaceFields("小樽運河 · 旧","旧運河",address="旧倉庫",latE7=431990000,lngE7=1410000000)
+            val saved=r.savePlace(b,null,old,Preference(note="北運河"),Tags(),city,addTo=a)
+            val original=r.places.revisions(b,saved.id).first().single()
+            r.visit(saved,a,original,d1,"雪",city)
+            val visit=r.places.visits(b,saved.id).first().single()
+            val fields=old.copy(name="小樽運河",address="浅草橋",localName="")
+            suspend fun photo(id:String,art:Int):Asset{
+                val source=MediaSource("canal.webp","image/webp"){context.resources.openRawResource(art)}
+                return r.adopt(stageIncoming(media,newKey(),listOf(source)),FileTarget(b,placeId=id,kind="PHOTO")).single()
+            }
+            val earlier=if(theme=="objects"){
+                clock.now=clock.now.plusSeconds(1)
+                photo(saved.id,R.drawable.travel_objects_canal).also{clock.now=clock.now.plusSeconds(1)}
+            }else null
+            val site=r.savePlace(b,saved,fields,saved.preference,Tags(),city)
+            val favorite=r.places.favorites(b,a).first().single()
+            r.editFavorite(favorite,Preference(liked=true,note="夕景"),Tags(listOf("写真")))
+            val first=Stop(date=d1,title=old.name,mode="FLEX",place=site.id,revision=original.id,time="14:20",minutes=20)
+            val canal=first.copy(id=newKey(),date=d3,title=fields.name,revision=site.currentRevisionId,time="09:37",minutes=60,note="石橋")
+            val meal=Order(title="運河ランチ",type="MEAL",state="BOOKED",place=site.id,revision=site.currentRevisionId,
+                start=Stamp(d3,"12:00",zone).confirmed(),end=Stamp(d3,"13:00",zone).confirmed())
+            val me=r.details(b,a)!!.members.single{it.kind=="ME"}.id
+            val cost=Cost(first.id,"茶",Quote(TravelPrice(580,"JPY")).allocate(listOf(me),me))
+            val quote=Cost(canal.id,"運河",Quote(TravelPrice(2000,"JPY")).allocate(listOf(me),me))
+            val state=r.state(b,a)
+            val plan=state.plan.copy(nodes=listOf(first,canal),costs=listOf(cost,quote)).reserve(meal,clock.millis())
+            assertTrue(r.applyPlan(r.previewPlan(state,plan,"ORDER",external=true)))
+            val account=repo.saveAccount(b,"銀行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,20000),"2026-12-01")
+            val category=repo.saveCategory(b,"食事",EntryKind.EXPENSE,null)
+            val draft=EntryDraft(accountId=account,categoryId=category,date=d1,activityId=a,amount="580",merchant="茶")
+            val receipt=receiptImage(repo,b,draft)
+            val cash=repo.saveEntry(b,draft.copy(mediaInitialized=true,receiptFileIds=listOf(receipt)))
+            val t=r.state(b,a).trip
+            r.commitPayment(r.previewPayment(b,"E:"+cash,PaymentRequest(t.tripUuid,a,t.revision,
+                listOf(MatchLine(cost.quote.portions.single().id,580,580)))))
+            // The original stop, payment and visit stay on their retired identity.
+            val later=if(earlier!=null)photo(site.id,R.drawable.travel_magazine_canal)else null
+            val root=if(theme=="objects"){
+                val kept=r.savePlace(b,null,fields.copy(name="小樽運河 · 本町"),Preference(),Tags(),city)
+                val current=r.places.currentLibrary(b).first().single{it.place.id==kept.id}
+                r.commitMatch(r.previewMatch(current,localOther=site.id),MatchDecision(kept.id,site.id))
+            }else site
+            assertEquals(root.id,r.places.currentLibrary(b).first().single().place.id)
+            prefs.select(b)
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+            ui.runOnIdle{vm.navigate("life")}
+            tap("activity-open-$a")
+            tap("trip-favorites")
+            tap("place-"+root.id)
+            waitFor("place-files")
+            shot("$look-library-top")
+            ui.onNodeWithTag("place-files").performScrollTo();shot("$look-library-body")
+            val row="place-stop-"+canal.id
+            fun checkPage(source:String,historical:Boolean=false){
+                waitFor(row)
+                val region=hasAnyAncestor(hasTestTag(row))
+                for(text in listOf("D3","09:37","10:37","石橋","2,000")){
+                    ui.onNode(region and hasText(text,substring=true),useUnmergedTree=true).assertExists()
+                }
+                waitFor("place-order-"+meal.id)
+                waitFor("place-visit-"+visit.id)
+                waitFor("place-spend-E:"+cash)
+                ui.onAllNodesWithTag("place-spend-E:"+cash).assertCountEquals(1)
+                for(label in listOf("夕景","写真","北運河"))check(ui.onAllNodesWithText(label,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty())
+                val version=when{
+                    historical->original.id
+                    source=="timeline" || source=="map"->site.currentRevisionId
+                    else->root.currentRevisionId
+                }
+                ui.onNodeWithTag("place-version-"+version).assertExists()
+                if(source=="visit"){
+                    if(earlier!=null){
+                        waitFor("place-photo-"+earlier.id)
+                        ui.onNodeWithTag("place-photo-"+later!!.id).assertDoesNotExist()
+                    }
+                    shot("$look-old")
+                }
+                ui.onNodeWithTag("place-order-"+meal.id).performScrollTo()
+                shot("$look-$source")
+            }
+            checkPage("favorite")
+            tap("place-order-"+meal.id);waitFor("edit-order");close()
+            ui.onNodeWithTag("place-order-"+meal.id).assertIsDisplayed()
+            tap("place-visit-"+visit.id)
+            checkPage("visit",true)
+            ui.onNodeWithText("旧倉庫",useUnmergedTree=true).assertExists()
+
+            tap("place-current");waitFor("place-version-"+root.currentRevisionId)
+            tap("page-back");tap("page-back")
+            tap("nav-plan");tap("day-3")
+            tap("plan-node-"+canal.id);tap("node-place-"+canal.id)
+            checkPage("timeline")
+            close();close()
+            tap("nav-map");tap("map-day-3")
+            tap("map-row-"+canal.id);tap("map-place-"+canal.id)
+            checkPage("map")
+            close()
+            tap("map-search");tap("near-"+root.id)
+            checkPage("search")
+            close();close();tap("nav-overview")
+            tap("trip-review");tap("review-place-"+root.id)
+            checkPage("review",true)
+            close();close()
+            tap("trip-favorites");tap("place-"+root.id);tap(row)
+            ui.onNodeWithTag("plan-field-note").performScrollTo().performTextReplacement("石橋・撮影")
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+            ui.waitForIdle()
+            tap("stop-preview");tap("plan-apply")
+            ui.waitUntil(10000){!vm.busy.value && ui.onAllNodesWithTag("plan-apply").fetchSemanticsNodes().isEmpty()}
+            val updated=r.state(b,a).plan
+            assertEquals("石橋・撮影",updated.stops(d3).single{it.id==canal.id}.note)
+            assertEquals("",updated.stops(d1).single{it.id==first.id}.note)
+            waitFor("place-spend-E:"+cash)
+            ui.onNodeWithTag("place-spend-E:"+cash).performScrollTo()
+            shot("$look-spend")
+            ui.onNode(hasAnyAncestor(hasTestTag("place-spend-E:"+cash)) and hasText("580",substring=true),useUnmergedTree=true).assertExists()
+            tap("place-spend-E:"+cash);waitFor("media-receipt-strip")
+            // Scroll the outer sheet before activating the tilted thumbnail in its horizontal row.
+            val image=ui.onNodeWithTag("media-receipt-"+receipt)
+            ui.onNodeWithTag("media-receipt-strip").performScrollTo()
+            image.assertIsDisplayed()
+            shot("$look-record")
+            image.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            waitFor("media-image-zoom");shot("$look-receipt")
+            close();close();tap("page-back");tap("page-back")
+        }
     }
 
     @Test fun itineraryAndMap()=withLedger{repo,vm,prefs,media->
@@ -329,6 +622,41 @@ class TravelMapFlowTest {
             val request=PaymentRequest(trip.tripUuid,a,trip.revision,listOf(MatchLine(c.quote.portions.single().id,n,n)))
             val draft=EntryDraft(accountId=bank,categoryId=category,date=paid,activityId=a,amount=n.toString(),merchant=c.title,travelPayment=request)
             assertNotNull(repo.commitEntryReview(b,repo.previewEntry(b,draft)))
+        }
+    }
+
+    @Test fun matchOnlyChangesChosenUnpaidStop()=withLedger{repo,vm,_,_->
+        val b=repo.createBook("合成",Currency.JPY)
+        repo.setActivityMode(b,true)
+        val a=repo.saveActivity(b,"北海道","2027-02-08","2027-02-15",null)
+        val r=vm.travel
+        check(r.commit(r.preview(b,a,TripAction.SAVE,TripSettings("Asia/Tokyo"))))
+        val me=r.details(b,a)!!.members.single{it.kind=="ME"}.id
+        val p=r.savePlace(b,null,PlaceFields("運河"),Preference(),Tags(),addTo=a)
+        val nodes=(9..12).map{day->Stop(date="2027-02-"+day.toString().padStart(2,'0'),title="運河",place=p.id,
+            mode="FLEX",minutes=30,locked=day==10)}
+        val cost=Cost(nodes.first().id,"食事",Quote(TravelPrice(1200,"JPY")).allocate(listOf(me),me))
+        val order=Order(title="宿",type="STAY",state="BOOKED",people=listOf(me),place=p.id,revision=p.currentRevisionId,
+            stay=Stay(Stamp("2027-02-13","15:00","Asia/Tokyo"),Stamp("2027-02-14","10:00","Asia/Tokyo")))
+        val state=r.state(b,a)
+        val next=state.plan.copy(nodes=nodes).reserve(order,clock.millis()).copy(costs=listOf(cost))
+        check(r.applyPlan(r.previewPlan(state,next,"ORDER",external=true)))
+        val item=r.places.currentLibrary(b).first().single()
+        val details=TravelServices(Transport{_,_->"""{"id":"paid","displayName":{"text":"小樽運河"}}""".toByteArray()},"ja").details("paid")
+        val stale=r.previewMatch(item,details)
+        prepay(repo,r,b,a,listOf(cost),"2026-12-28")
+        val before=r.state(b,a)
+        val move=MatchDecision("paid",replace=setOf("name"),move=stale.future.filter{it.stop.id==nodes.first().id})
+        assertTrue(runCatching{r.commitMatch(stale,move)}.isFailure)
+        val review=r.previewMatch(item,details)
+        assertEquals(nodes.drop(2).map{it.id}.toSet(),review.future.filterNot{it.protected}.map{it.stop.id}.toSet())
+        val updated=r.commitMatch(review,move.copy(move=review.future.filter{it.stop.id==nodes.last().id}))
+        val after=r.state(b,a)
+        assertEquals(before.accounts.links,after.accounts.links)
+        assertEquals(before.plan.orders,after.plan.orders)
+        for(n in before.plan.nodes){
+            val result=after.plan.nodes.single{it.id==n.id}
+            if(n.id==nodes.last().id)assertEquals(updated.currentRevisionId,result.revision)else assertEquals(n,result)
         }
     }
 
@@ -830,6 +1158,131 @@ class TravelMapFlowTest {
             tap("nav-overview")
             ui.runOnIdle{vm.selectBook(b)}
             ui.waitUntil(10000){!vm.busy.value}
+        }
+    }
+    @Test fun dayToolsAndOptimization()=withLedger{repo,vm,prefs,_->
+        fun shown(tag:String)=ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        fun waitFor(tag:String)=ui.waitUntil(10000){check(vm.error.value==null){vm.error.value.toString()};shown(tag)&&!vm.busy.value}
+        fun applyReview(){
+            tap("plan-apply")
+            ui.waitUntil(10000){!vm.busy.value && !shown("plan-apply")}
+        }
+        ui.setContent{NativeApp(vm,haptics=RecordingHapticOutput())}
+        for((theme,lang) in testLooks(this@TravelMapFlowTest)){
+            val ja=lang=="ja"
+            val look="$theme-$lang"
+            val b=repo.createBook("旅",Currency.JPY,theme,lang)
+            repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true))
+            repo.setActivityMode(b,true)
+            val date="2027-01-02"
+            val second="2027-01-03"
+            val zone="Asia/Tokyo"
+            val a=repo.saveActivity(b,"北海道",date,second,null,true)
+            repo.setActivityMode(b,true,a)
+            val r=vm.travel
+            val city=Cities.catalog(b)[1]
+            val other=Cities.catalog(b).first()
+            assertTrue(r.commit(r.preview(b,a,TripAction.SAVE,TripSettings(zone,cities=listOf(city,other)))))
+            val point=GeoPoint(city.latE7!!/1e7,city.lngE7!!/1e7)
+            val key=listOf(b,date,city.id,city.coordVersion,city.rev,null,city.zoneId).joinToString("/")
+            val now=clock.instant()
+            ForecastCache(context,key+"/"+city.coordUses.split(',')+"/"+point).write(
+                Forecast(71,-2.0,-9.0,65,emptyList(),now,now.plusSeconds(3600)))
+            val stops=listOf("甲","乙","丙","丁").mapIndexed{i,title->
+                val site=r.savePlace(b,null,PlaceFields(title),Preference(),Tags(),if(i%2==0)city else other)
+                Stop(date=date,title=title,mode="FLEX",minutes=20,place=site.id,revision=site.currentRevisionId)
+            }
+            r.places.save(OnlineDetail(b,stops.first().revision!!,"""{"rating":4.6,"count":23}"""))
+            for(title in listOf("北一","南二","西三","东四"))
+                r.savePlace(b,null,PlaceFields(title),Preference(),Tags(),city,addTo=a)
+            val initial=r.state(b,a)
+            val me=r.details(b,a)!!.members.single{it.kind=="ME"}.id
+            val lunch=Order(title=if(ja)"昼食" else "午餐",type="MEAL",state="BOOKED",people=listOf(me),
+                start=Stamp(date,"12:00",zone),end=Stamp(date,"13:00",zone))
+            var plan=initial.plan.copy(days=initial.plan.days.map{it.copy(start="09:00",city=city.id)})
+                .replace(date,stops).reserve(lunch,clock.millis())
+            for((x,y) in plan.stops(date).pairs())plan=plan.withMove(Move(x.id,y.id,minutes=10))
+            val (x,y)=listOf(stops[0],stops[2]).map{it.copied(second)}
+            val bus=Move(x.id,y.id,mode="LOCAL",walk=0,departure=Stamp(second,"09:30",zone),arrival=Stamp(second,"09:36",zone),
+                transit=listOf(TransitPart("甲","丙",second,"A",emptyList(),false,"1","fixture")))
+            val manual=Move(x.id,y.id,mode="LOCAL",walk=0,minutes=10)
+            fun price(m:Move,v:Long)=Cost(m.id,"甲 → 丙",Quote(TravelPrice(v,"JPY")).allocate(listOf(me),me))
+            plan=plan.replace(second,listOf(x,y)).withMove(bus).withMove(manual)
+                .price(price(bus,180),bus.id).price(price(manual,300),manual.id)
+            assertTrue(r.applyPlan(r.previewPlan(initial,plan,"ORDER",external=true)))
+            prefs.select(b)
+            ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+            ui.runOnIdle{vm.navigate("life")}
+            fun enter(){tap("activity-open-$a");waitFor("trip-orders");tap("nav-plan")}
+            enter()
+            waitFor("plan-weather-"+date)
+            ui.waitUntil(10000){ui.onAllNodesWithText("★ 4.6",substring=true).fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("plan-weather-"+date).assertTextContains(if(ja)"日没約" else "日落约",substring=true)
+                .assertTextContains("Open-Meteo",substring=true)
+            shot("$look-day-summary")
+            tap("plan-weather-"+date);waitFor("sun-arc");tap("sheet-close")
+            tap("plan-shelf")
+            ui.onNodeWithTag("plan-pending").performScrollToKey("favorites")
+            ui.onNodeWithTag("plan-favorites").assertIsDisplayed().assertHasClickAction()
+            shot("$look-shelf")
+            tap("plan-favorites");waitFor("place-pick")
+            ui.runOnIdle{vm.back()};waitFor("plan-shelf")
+            if(shown("plan-pending"))tap("plan-shelf")
+            tap("plan-day");waitFor("day-multi");shot("$look-day-tools")
+            tap("day-multi");waitFor("plan-multi-cancel")
+            tap("plan-node-"+stops.first().id)
+            ui.onNodeWithTag("plan-node-"+stops.first().id).assertIsOn()
+            val timeline=ui.onNodeWithTag("plan-timeline")
+            timeline.performScrollToKey(stops[1].id)
+            tap("plan-node-"+stops[1].id)
+            ui.onNodeWithTag("plan-node-"+stops[1].id).assertIsOn()
+            val centers=listOf("plan-multi-cancel","plan-batch","cloud-selected").map{
+                ui.onNodeWithTag(it).assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot.center.y
+            }
+            assertTrue("Selection toolbar wraps: $centers",centers.max()-centers.min()<2f)
+            shot("$look-picked")
+            tap("plan-batch")
+            ui.onNodeWithText("甲 · 乙").assertExists()
+            tap("sheet-close");tap("plan-multi-cancel")
+            timeline.performScrollToIndex(0)
+            val before=r.state(b,a).plan
+            assertFalse(before.times(date).unknown)
+            tap("plan-day");tap("day-optimize");tap("optimize-compare")
+            waitFor("optimize-grouped")
+            val missing="missing-leg-"+stops[0].id+"-"+stops[2].id
+            ui.onNodeWithTag("optimize-adopt").performScrollTo()
+            ui.onNodeWithTag(missing).assertExists()
+            ui.onAllNodesWithText(" min (",substring=true).assertCountEquals(0)
+            shot("$look-grouped")
+            tap("optimize-adopt");waitFor("plan-apply")
+            ui.onAllNodesWithTag(missing).onLast().performScrollTo()
+            shot("$look-confirm")
+            assertEquals(before,r.state(b,a).plan)
+            applyReview()
+            ui.runOnIdle{vm.back()};waitFor("activity-open-$a");enter()
+            val after=r.state(b,a).plan
+            assertEquals(listOf("甲","丙","乙","丁",lunch.title),after.stops(date).map{it.title})
+            assertEquals(before.stops(date).last(),after.stops(date).last())
+            assertEquals(before.orders,after.orders)
+            tap("plan-undo");applyReview()
+            assertEquals(before,r.state(b,a).plan)
+            tap("day-2");waitFor("plan-weather-"+second)
+            tap("plan-day");tap("day-optimize")
+            tap("optimize-compare")
+            waitFor("optimize-missing-legs")
+            ui.onNodeWithTag("optimize-missing-legs").performScrollTo()
+            ui.onNodeWithTag("optimize-adopt").assertDoesNotExist()
+            shot("$look-no-data")
+            ui.onNodeWithText(if(ja)"費用を優先" else "优先降低费用").performScrollTo().performClick()
+            tap("optimize-compare");waitFor("optimize-adopt")
+            ui.onNodeWithTag("optimize-missing-legs").assertDoesNotExist()
+            ui.onNodeWithText("10 → 16 min (+6)",substring=true).performScrollTo()
+            ui.onNodeWithText("−JPY 120",substring=true).assertExists()
+            ui.onNodeWithTag("optimize-adopt").performScrollTo()
+            ui.onNodeWithText("09:30 → 09:36").assertExists()
+            shot("$look-tradeoff")
+            ui.runOnIdle{vm.back()}
+            waitFor("activity-open-$a")
         }
     }
 }

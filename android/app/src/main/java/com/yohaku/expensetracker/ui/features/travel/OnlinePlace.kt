@@ -33,9 +33,18 @@ import com.yohaku.expensetracker.BuildConfig
 
 private fun Long.asDay()=Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate().toString()
 
-@Composable internal fun ListingBadge(vm:AppViewModel,b:String,p:String?){
+@Composable internal fun ListingBadge(vm:AppViewModel,b:String,p:String?,ratingRevision:String?=null){
     if(p==null)return
     val bindings by remember(b){vm.travel.places.listings(b)}.collectAsStateWithLifecycle(emptyList())
+    val detail=if(ratingRevision==null)null else key(b,ratingRevision){
+        produceState<PlaceExtra?>(null){value=vm.travel.places.detail(b,ratingRevision)?.decode()}.value
+    }
+    val rating=detail?.rating
+    if(rating!=null){
+        YText("Google Maps · ★ "+rating+detail.count?.let{" ($it)"}.orEmpty(),13,
+            Modifier.testTag("plan-rating-"+ratingRevision),color=LocalYohaku.current.warm)
+        detail.credits.forEach{YText(it,12)}
+    }
     val listing=bindings.find{it.placeId==p}?:return
     val title=when{
         listing.delisted!=null->travelText(R.string.travel_delisted)+" · "+listing.verified.asDay()+word(" · 请核实"," · 要確認")
@@ -43,7 +52,7 @@ private fun Long.asDay()=Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault(
         listing.business=="CLOSED_TEMPORARILY"->word("暂停营业","臨時休業")
         listing.business=="CLOSED_PERMANENTLY"->word("永久停业","閉業")
         listing.business=="FUTURE_OPENING"->word("预计开业","開業予定")
-        listing.business=="OPERATIONAL"->"Google Maps"
+        listing.business=="OPERATIONAL"->if(rating==null)"Google Maps" else return
         else->word("营业状态待查","営業状況は未確認")
     }
     YText(title,13,color=LocalYohaku.current.warm)
@@ -79,14 +88,14 @@ internal suspend fun saveImages(context:android.content.Context,vm:AppViewModel,
         val input=stageIncoming(dir,newKey(),listOf(MediaSource("Google Maps.jpg","image/jpeg"){photo.bytes.inputStream()}))
         try{
             val hash=input.files.single().checksum
-            val known=vm.travel.places.placeAssets(place.bookId,place.id).any{asset->asset.origin=="GOOGLE_PLACES" &&
+            val known=vm.travel.places.familyAssets(place.bookId,place.id).any{asset->asset.origin=="GOOGLE_PLACES" &&
                 asset.fileId?.let{vm.repository.dao.file(place.bookId,it)?.checksum}==hash}
             if(!known)vm.travel.adopt(input,FileTarget(place.bookId,placeId=place.id,kind="PHOTO"),photo.ref.credit)
         }finally{java.io.File(dir,input.id).deleteRecursively()}
     }
 }
 @Composable internal fun PlacePhotos(photos:List<PhotoRef>,loaded:List<LoadedImage>,add:(LoadedImage)->Unit){
-    val api=services()
+    val api=LocalPlaceSearch.current?:services()
     val scope=rememberCoroutineScope()
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf<Throwable?>(null)}
@@ -112,7 +121,7 @@ internal suspend fun saveImages(context:android.content.Context,vm:AppViewModel,
     val binding=bindings.find{it.placeId==id}
     if(binding?.business!="OPERATIONAL" || binding.delisted!=null || binding.moved!=null)ListingBadge(vm,b,id)
     val extra by produceState<PlaceExtra?>(null,version){value=version?.let{vm.travel.places.detail(b,it.id)?.decode()}}
-    val api=services()
+    val api=LocalPlaceSearch.current?:services()
     val scope=rememberCoroutineScope()
     val photos=remember(id){mutableStateListOf<LoadedImage>()}
     var refs by remember(id){mutableStateOf<List<PhotoRef>>(emptyList())}
@@ -120,10 +129,9 @@ internal suspend fun saveImages(context:android.content.Context,vm:AppViewModel,
     var attempt by remember(id){mutableStateOf<Listing?>(null)}
     var busy by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf<Throwable?>(null)}
-    var finding by remember{mutableStateOf(false)}
     val s=(vm.state.value as? AppState.Ready)?.snapshot?:return
     extra?.let{ExtraDetails(it)}
-    if(version?.id!=item.place.currentRevisionId)return
+    if(version?.id!=item.place.currentRevisionId || id in s.placeAliases)return
     fun refresh(reviews:Boolean=false,newId:String?=null) {
         val current=binding?:return
         if(busy)return
@@ -155,14 +163,13 @@ internal suspend fun saveImages(context:android.content.Context,vm:AppViewModel,
         sources.filter{it.origin=="GOOGLE_PLACES" && it.acquiredAt!=binding.lastSuccess}.groupBy{it.acquiredAt}.forEach{(dt,fields)->
             YText(fields.joinToString{captions[it.fieldPath]?:it.fieldPath}+" · "+dt.asDay(),12)
         }
-        if(BuildConfig.TRAVEL_PLACES.isBlank())YText(blockedRoute())
+        if(BuildConfig.TRAVEL_PLACES.isBlank() && LocalPlaceSearch.current==null)YText(blockedRoute())
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             YIcon("refresh",Modifier.size(17.dp))
             YLink(if(busy)word("更新中","更新中")else word("更新地点信息","場所情報を更新"),{refresh()},Modifier.testTag("refresh-place"))
             YLink(word("查看评价","クチコミを見る"),{refresh(true)})
             YLink(word("更多评价","その他のクチコミ"),{uri.openUri("https://www.google.com/maps/search/?api=1&query="+android.net.Uri.encode(item.fields.name)+"&query_place_id="+android.net.Uri.encode(binding.externalId))})
             binding.moved?.let{m->YLink(word("核对新址","移転先を確認"),{refresh(newId=m)})}
-            YLink(word("重新关联","再関連付け"),{finding=true})
         }
         PlacePhotos(refs,photos){image->photos+=image;vm.execute{saveImages(context,vm,item.place,listOf(image))}}
         if(error!=null)YText(failure(error),color=LocalYohaku.current.warm)
@@ -174,7 +181,7 @@ internal suspend fun saveImages(context:android.content.Context,vm:AppViewModel,
             YLink(word("记一笔","記録"),{planner.entry()})
         }
     }
-    if(finding)SearchPage(vm,s,trip,null,{finding=false},relink={key->finding=false;refresh(newId=key)})
+    MatchEntry(vm,s,item,trip,binding)
     val pending=candidate
     val check=attempt
     if(pending!=null && check!=null){

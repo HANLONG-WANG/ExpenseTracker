@@ -64,6 +64,7 @@ import android.net.Uri
             action("card",travelText(R.string.travel_wallet)){show("tickets")}
             action("checklist",travelText(R.string.travel_check_offline)){show("offline")}
             action("settings",word("筛选","絞り込み")){filter=!filter}
+            CloudStart(vm,t,t.target().copy(kind="ORDER"),"cloud-orders")
         }
         if(filter){
             f.choice("date",word("使用日","利用日"),listOf("" to all)+p.days.map{it.date to label(it.date)})
@@ -121,6 +122,7 @@ import android.net.Uri
         Fold(travelText(R.string.travel_import)){
             ImportControls(vm,t.target().copy(kind="ORDER",date=o.date,order=o.id))
         }
+        if(o.state!="CANCELLED")CloudStart(vm,t,t.target().copy(kind="ORDER",order=o.id),"cloud-order")
         PrepLinks(o.id)
         if(o.segments.isEmpty()){
             ReservationCard(o,c.takeIf{o.stay!=null})

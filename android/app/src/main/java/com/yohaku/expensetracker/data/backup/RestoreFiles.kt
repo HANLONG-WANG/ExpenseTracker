@@ -4,6 +4,7 @@ import android.content.Context
 import com.yohaku.expensetracker.data.travel.TravelCopies
 import kotlinx.serialization.json.*
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 
 /** Only the first line of the cross-process result identifies the failure. The rest is diagnostic text. */
@@ -44,20 +45,24 @@ object RestoreFiles {
         if(recover(layout(context)))File(context.noBackupFilesDir,"backup-result.txt").writeText(RestoreFailure.INTERRUPTED.name)
         context.cacheDir.listFiles()?.filter{it.name.startsWith("backup-export-")||it.name.startsWith("backup-import-")}?.forEach{it.deleteRecursively()}
     }
+    private fun File.createDirectory() {
+        if(!mkdirs())throw IOException("Cannot create restore directory: $name")
+    }
     private fun move(source:File,target:File) {
-        check(target.parentFile!!.isDirectory||target.parentFile!!.mkdirs())
-        check(source.renameTo(target)){"无法替换文件：${source.name} / ファイルを置換できません：${source.name}"}
+        val parent=target.parentFile!!
+        if(!parent.isDirectory)parent.createDirectory()
+        if(!source.renameTo(target))throw IOException("Cannot replace restore file: ${source.name}")
     }
     private fun marker(file:File,text:String) {
         val temp=File(file.path+".tmp")
         temp.outputStream().use{it.write(text.toByteArray());it.fd.sync()}
-        check(temp.renameTo(file))
+        move(temp,file)
     }
     /** Move originals on the same filesystem; no deletion of originals until the commit marker exists. */
     fun replace(layout:RestoreLayout,stage:File) {
         check(!layout.journal.exists())
-        check(layout.journal.mkdirs())
-        val old=File(layout.journal,"old");check(old.mkdirs())
+        layout.journal.createDirectory()
+        val old=File(layout.journal,"old");old.createDirectory()
         marker(File(layout.journal,"originals"),layout.targets.filterValues{it.exists()}.keys.joinToString("\n"))
         marker(File(layout.journal,"state"),"moving")
         try {
@@ -65,7 +70,7 @@ object RestoreFiles {
             marker(File(layout.journal,"state"),"installing")
             move(File(stage,"ready/yohaku.db"),layout.database)
             val attachments=File(stage,"attachments")
-            if(attachments.exists())move(attachments,layout.attachments)else check(layout.attachments.mkdirs())
+            if(attachments.exists())move(attachments,layout.attachments)else layout.attachments.createDirectory()
             move(File(stage,"ready/app.preferences_pb"),layout.preferences)
             marker(File(layout.journal.parentFile,"travel-epoch"),java.util.UUID.randomUUID().toString())
             marker(File(layout.journal,"state"),"committed")
