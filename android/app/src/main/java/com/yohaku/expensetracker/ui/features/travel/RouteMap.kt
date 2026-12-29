@@ -51,7 +51,7 @@ internal data class Line(val points:List<GeoPoint>,val day:Int,val target:String
 internal val dayColors=listOf(0xff9d4046,0xff85542b,0xff006873,0xffa34224,0xff6446a2,0xff14694b,0xff8b3668,0xff335787).map{Color(it)}
 internal fun GeoPoint.latLng()=LatLng(lat,lon)
 private fun LatLng.geo()=GeoPoint(latitude,longitude)
-internal class Viewport {
+internal class Viewport(val fitPaddingDp:Int=0) {
     var bounds:VisibleBounds?=null
     var center by mutableStateOf<GeoPoint?>(null)
     var zoom by mutableFloatStateOf(1f)
@@ -71,11 +71,12 @@ internal class Viewport {
     }
 }
 
+@Composable internal fun googleMapAvailable()=BuildConfig.TRAVEL_MAPS && com.google.android.gms.common.GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(LocalContext.current)==0
+
 @Composable internal fun GeoMap(pins:List<Pin>,lines:List<Line>,modifier:Modifier,view:Viewport=remember{Viewport()},
     area:SearchArea?=null,rectangle:Boolean=false,onHold:((GeoPoint)->Unit)?=null,
     controls:Boolean=false,onLine:(String)->Unit={},onPin:(Pin)->Unit={}) {
     val t=LocalYohaku.current
-    val context=LocalContext.current
     val coords=pins.map{it.at}+lines.flatMap{it.points}+listOfNotNull(area?.corner(1),area?.corner(-1))
     val lat=coords.minOfOrNull{it.lat}?:0.0
     val lon=coords.minOfOrNull{it.lon}?:0.0
@@ -84,7 +85,7 @@ internal class Viewport {
     val mid=GeoPoint(lat+dy/2,lon+dx/2)
     val center=view.center?:mid
     val shape=when(t.id){"objects"->RoundedCornerShape(23.dp);"journal"->RoundedCornerShape(5.dp);else->RectangleShape}
-    val google=BuildConfig.TRAVEL_MAPS && com.google.android.gms.common.GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)==0
+    val google=googleMapAvailable()
     var group by remember{mutableStateOf<List<Pin>>(emptyList())}
     if(group.isNotEmpty()){
         val title=when(group.count{it.key.startsWith("cost:")}){
@@ -107,7 +108,8 @@ internal class Viewport {
             val scale=cos(Math.toRadians(center.lat)).coerceAtLeast(.01)
             val extraX=if(view.focused)abs(center.lon-mid.lon)*2 else 0.0
             val extraY=if(view.focused)abs(center.lat-mid.lat)*2 else 0.0
-            val factor=min(frame*.67/max(.005,(dx+extraX)*scale),h*.60/max(.005,dy+extraY))*view.zoom
+            val fitHeight=min(h*.60,h-2.0*view.fitPaddingDp*LocalDensity.current.density)
+            val factor=min(frame*.67/max(.005,(dx+extraX)*scale),fitHeight/max(.005,dy+extraY))*view.zoom
             fun xy(q:GeoPoint)=Offset((frame*.5+(q.lon-center.lon)*scale*factor).toFloat(),(h*.46-(q.lat-center.lat)*factor).toFloat())
             fun back(q:Offset)=GeoPoint((center.lat-(q.y-h*.46)/factor).coerceIn(-90.0,90.0),
                 (center.lon+(q.x-frame*.5)/scale/factor+540)%360-180)
@@ -117,7 +119,7 @@ internal class Viewport {
             val latest by rememberUpdatedState(onHold)
             val pan by rememberUpdatedState<(Offset,Float)->Unit>({delta,z->
                 if(view.focused){
-                    view.zoom=(factor/min(frame*.67/max(.005,dx*scale),h*.60/max(.005,dy))).toFloat()
+                    view.zoom=(factor/min(frame*.67/max(.005,dx*scale),fitHeight/max(.005,dy))).toFloat()
                     view.focused=false
                 }
                 view.center=back(Offset(frame/2,h*.46f)-delta)
@@ -286,7 +288,7 @@ internal class Viewport {
         if(!laidOut || view.moved || view.center!=null || fit.isEmpty())return@LaunchedEffect
         val bounds=LatLngBounds.builder().apply{fit.forEach{include(it.latLng())}}.build()
         map.moveCamera(if(bounds.southwest==bounds.northeast)CameraUpdateFactory.newLatLngZoom(fit.first().latLng(),14f)
-            else CameraUpdateFactory.newLatLngBounds(bounds,(min(surface.width,surface.height)*.15).toInt()))
+            else CameraUpdateFactory.newLatLngBounds(bounds,max((min(surface.width,surface.height)*.15).toInt(),(view.fitPaddingDp*density).roundToInt())))
     }
     LaunchedEffect(view.native,laidOut,pins,lines,area,rectangle,generation,view.focus){
         val map=view.native?:return@LaunchedEffect

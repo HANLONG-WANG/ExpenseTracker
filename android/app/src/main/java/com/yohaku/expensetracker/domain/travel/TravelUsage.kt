@@ -17,9 +17,9 @@ enum class Sku(val monthly:Int?,val method:String) {
         "COMPLETE","TEXT","NEARBY","DETAILS","PHOTO"->true
         else->false
     }
-    val unit get()=if(method=="MATRIX")"ELEMENT" else "REQUEST"
-    // Per-method quotas alone must cover the most expensive field mask the method can trigger.
-    val strictDaily get()=if(places)null else entries.filter{it.method==method}.mapNotNull{it.monthly}.minOrNull()?.let{it/31-1}
+    val matrix get()=method=="MATRIX"
+    val routes get()=method=="ROUTE" || matrix
+    val estimate get()=places || routes
 }
 
 data class UsageCharge(val sku:Sku,val fields:Set<String> = emptySet(),val units:Int=1,val session:String?=null) {
@@ -70,40 +70,13 @@ data class UsagePeriod(val day:LocalDate,val dayEnd:Instant,val monthStart:Insta
     }
 }
 
-/** Covers all projects billed to the same account, including builds and installations sharing them. */
-data class SupplierLimit(val verified:Instant,val validUntil:Instant,val unit:String,val sharedDaily:Int,
-                         val allocatedDaily:Int,val allocatedMonthly:Int,val enforced:Boolean,
-                         val isolated:Boolean,val mobileVerified:Boolean,val wholeMonthProven:Boolean) {
-    fun sufficient(sku:Sku,now:Instant):Boolean {
-        val daily=sku.strictDaily?:return false
-        return enforced && isolated && mobileVerified && verified<=now && now<validUntil &&
-            unit==sku.unit && sharedDaily in 1..daily && allocatedDaily in 1..sharedDaily &&
-            allocatedMonthly in 1 until requireNotNull(sku.monthly)
-    }
-}
-
 /** Sent includes ambiguous attempts. The verified baseline covers only rows through its own watermark. */
 data class UsageTotals(val requests:Int,val sent:Int,val reserved:Int,val base:Int?,val included:Int=0) {
     val used get()=(base?:0)+sent-included+reserved
     fun remaining(limit:Int):Int?=base?.let{(limit-used).coerceAtLeast(0)}
 }
 
-enum class Block { CONFIGURATION, CLOCK, UNKNOWN, DAILY, MONTHLY, MINUTE, HOUR }
-
-fun checkGoogleUsage(charge:UsageCharge,proof:SupplierLimit?,now:Instant,day:UsageTotals,month:UsageTotals,
-                     localLimit:Int,enabled:Boolean,clockTrusted:Boolean):Block? {
-    val sku=charge.sku
-    require(sku.google)
-    if(!enabled)return Block.CONFIGURATION
-    if(sku.monthly==null)return null
-    if(!clockTrusted)return Block.CLOCK
-    if(sku.places)return null
-    if(proof==null || !proof.sufficient(sku,now))return Block.CONFIGURATION
-    if((day.base==null || month.base==null) && !proof.wholeMonthProven)return Block.UNKNOWN
-    if(day.used.toLong()+charge.units>proof.allocatedDaily)return Block.DAILY
-    if(month.used.toLong()+charge.units>minOf(localLimit,proof.allocatedMonthly))return Block.MONTHLY
-    return null
-}
+enum class Block { CONFIGURATION, CLOCK, DAILY, MONTHLY, MINUTE, HOUR }
 
 // Conservative sliding windows avoid assuming provider reset time. Free endpoint only, no key.
 val forecastWindows=listOf(60L to (599 to Block.MINUTE),3600L to (4999 to Block.HOUR),

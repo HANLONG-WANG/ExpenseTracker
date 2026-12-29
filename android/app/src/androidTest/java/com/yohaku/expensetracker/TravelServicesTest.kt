@@ -26,21 +26,28 @@ class TravelServicesTest {
         val file=File(context.cacheDir,UUID.randomUUID().toString())
         val sku=Sku.ROUTE_ENTERPRISE
         val c=UsageCharge(sku)
-        val cfg="test;ROUTE_ENTERPRISE,1770000000,1830000000,REQUEST,31,2,500,false,true,true,true"
         val clock=Clock.fixed(Instant.parse("2027-01-01T07:59:59Z"),ZoneOffset.UTC)
-        TravelMeter(file,cfg,clock).use { meter->
-            assertTrue(runCatching{meter.call(c){} }.exceptionOrNull() is UsageDenied)
-            meter.confirm(sku,498,1)
-            val successes=(1..2).map{n->async(Dispatchers.IO){runCatching{meter.reserve(listOf(c),"op$n")}.isSuccess}}.awaitAll()
-            assertEquals(1,successes.count{it})
-            val op="op"+(successes.indexOf(true)+1)
-            meter.transition(op,1,"RELEASED")
-            assertThrows(java.io.IOException::class.java){meter.call(c,op,2){throw java.io.IOException()}}
-            val view=meter.views().single{it.sku==sku}
-            assertEquals(1,view.month.requests);assertEquals(499,view.month.used)
-            assertEquals(Block.DAILY,view.block)
+        TravelMeter(file,clock,routesEnabled=false).use { meter->
+            assertThrows(UsageDenied::class.java){meter.call(c){}}
         }
-        TravelMeter(file,cfg,Clock.offset(clock,Duration.ofSeconds(1))).use { meter->
+        TravelMeter(file,clock,routesEnabled=true).use { meter->
+            fun view()=meter.views(listOf(sku)).single()
+            assertNull(view().month.base)
+            meter.call(c){}
+            meter.confirm(sku,999,1)
+            (1..2).map{n->async(Dispatchers.IO){meter.reserve(listOf(c),"op$n")}}.awaitAll()
+            assertEquals(1001,view().month.used)
+            assertThrows(IllegalArgumentException::class.java){meter.confirm(sku,1001,3)}
+            meter.transition("op1",1,"RELEASED")
+            meter.transition("op2",1,"RELEASED")
+            assertThrows(java.io.IOException::class.java){meter.call(c,"op1",2){throw java.io.IOException()}}
+            assertEquals(2,view().month.requests)
+            assertEquals(0,view().remaining)
+            meter.call(c){}
+            assertEquals(1001,view().month.used)
+            assertNull(view().block)
+        }
+        TravelMeter(file,Clock.offset(clock,Duration.ofSeconds(1)),routesEnabled=true).use { meter->
             meter.call(c,"retry",3){}
             assertEquals(1,meter.views().single{it.sku==sku}.month.used)
             assertTrue(runCatching{meter.call(c,"retry",3){} }.isFailure)
@@ -51,15 +58,14 @@ class TravelServicesTest {
     @Test fun placesEstimateAndSession(){
         val file=File(context.cacheDir,UUID.randomUUID().toString())
         val clock=Clock.fixed(Instant.parse("2027-01-01T07:59:59Z"),ZoneOffset.UTC)
-        val cfg="test;PHOTO,1770000000,1830000000,REQUEST,31,1,500,false,true,true,true"
-        TravelMeter(file,"",clock,placesEnabled=false).use{m->
+        TravelMeter(file,clock,placesEnabled=false).use{m->
             assertThrows(UsageDenied::class.java){m.call(UsageCharge(Sku.TEXT_ID)){}}
         }
-        TravelMeter(file,"",clock,placesEnabled=true).use{m->
+        TravelMeter(file,clock,placesEnabled=true).use{m->
             m.confirm(Sku.PHOTO,998,39)
             m.call(UsageCharge(Sku.PHOTO)){}
         }
-        TravelMeter(file,cfg,clock,placesEnabled=true).use{m->
+        TravelMeter(file,clock,placesEnabled=true).use{m->
             fun view(s:Sku)=m.views(listOf(s)).single()
             val place="""{"id":"A","displayName":{"text":"合成"},"photos":[{"name":"places/A/photos/fixture"}]}"""
             val api=TravelServices(Transport{req,cost->m.call(cost){
@@ -89,8 +95,7 @@ class TravelServicesTest {
             assertEquals(1,view(Sku.COMPLETE).month.used)
             assertEquals(1,view(Sku.DETAILS_REVIEWS).month.used)
             assertEquals(999,view(Sku.PHOTO).month.used)
-            assertTrue(view(Sku.PHOTO).placesWarning)
-            assertNull(view(Sku.PHOTO).daily)
+            assertTrue(view(Sku.PHOTO).warningThreshold)
             api.photo(result.photos.single())
             assertEquals(0,view(Sku.PHOTO).remaining)
             assertEquals(1000,view(Sku.PHOTO).month.used)
@@ -101,13 +106,13 @@ class TravelServicesTest {
             m.confirm(Sku.PHOTO,1005,42)
             assertEquals(1005,view(Sku.PHOTO).month.used)
         }
-        TravelMeter(file,"renamed;ROUTE_BASE,1770000000,1830000000,REQUEST,31,1,500,false,true,true,true",clock,placesEnabled=true).use{m->
+        TravelMeter(file,clock,placesEnabled=true,routesEnabled=true).use{m->
             val views=m.views().associateBy{it.sku}
             assertEquals(1005,views.getValue(Sku.PHOTO).month.used)
             assertEquals(1,views.getValue(Sku.COMPLETE).month.used)
-            assertEquals(Block.UNKNOWN,views.getValue(Sku.ROUTE_BASE).block)
+            assertNull(views.getValue(Sku.ROUTE_BASE).block)
         }
-        TravelMeter(file,cfg,Clock.offset(clock,Duration.ofSeconds(1)),placesEnabled=true).use{m->
+        TravelMeter(file,Clock.offset(clock,Duration.ofSeconds(1)),placesEnabled=true).use{m->
             assertEquals(1000,m.views(listOf(Sku.PHOTO)).single().remaining)
         }
         file.delete()
@@ -169,8 +174,10 @@ class TravelServicesTest {
 
     @Test fun syntheticTransport(){
         val calls=mutableListOf<UsageCharge>()
+        var body=org.json.JSONObject()
         val api=TravelServices(Transport{req,charge->
             calls+=charge
+            if(charge.sku.routes)body=org.json.JSONObject(okio.Buffer().also{req.body!!.writeTo(it)}.readUtf8())
             when(req.url.host){
                 "api.open-meteo.com"->"""{"daily":{"time":["2027-02-10"],"temperature_2m_min":[-4],"precipitation_probability_max":[70]}}"""
                 "routes.googleapis.com"->if(req.url.encodedPath.contains("computeRouteMatrix"))
@@ -183,10 +190,19 @@ class TravelServicesTest {
         assertEquals("著者",api.details("A",reviews=true).extra.reviews.single().author)
         assertEquals(70,api.forecast(q,LocalDate.parse("2027-02-10"),ZoneId.of("Asia/Tokyo"),at).rain)
         assertEquals(2,api.routes(RouteQuery(q,q,RouteMode.WALK,at),at,false).single().steps.single().path.size)
+        assertEquals(at.toString(),body.getString("departureTime"))
+        api.routes(RouteQuery(q,q,RouteMode.DRIVE,at.minusSeconds(60)),at,false)
+        assertFalse(body.has("departureTime") || body.has("arrivalTime") || body.has("routingPreference"))
         assertThrows(IllegalArgumentException::class.java){api.routes(RouteQuery(q,q,RouteMode.TRANSIT,at),at,false)}
+        assertThrows(IllegalArgumentException::class.java){api.routes(RouteQuery(q,q,RouteMode.BICYCLE,at),at,false)}
+        val sg=q.copy(country="SG")
+        api.routes(RouteQuery(sg,sg,RouteMode.TRANSIT,at,true),at,true)
+        assertEquals(at.toString(),body.getString("arrivalTime"))
+        assertFalse(body.has("departureTime"))
+        assertEquals("LESS_WALKING",body.getJSONObject("transitPreferences").getString("routingPreference"))
         assertEquals(180L,api.compareWalk(listOf(q,q),listOf(q,q),at,at)[0 to 1])
         assertEquals(4,calls.last().units)
-        assertEquals(listOf(Sku.DETAILS_REVIEWS,Sku.FORECAST,Sku.ROUTE_BASE,Sku.MATRIX_BASE),calls.map{it.sku})
+        assertEquals(listOf(Sku.DETAILS_REVIEWS,Sku.FORECAST,Sku.ROUTE_BASE,Sku.ROUTE_BASE,Sku.ROUTE_BASE,Sku.MATRIX_BASE),calls.map{it.sku})
     }
 
     @Test fun delistAndRelink()=runBlocking<Unit>{
@@ -246,17 +262,13 @@ class TravelServicesTest {
         }finally{scope.cancel();db.close();file.deleteRecursively()}
     }
 
-    @Test fun conservativeSharedMethods(){
+    @Test fun matrixRequestsAndReconciliation(){
         val file=File(context.cacheDir,UUID.randomUUID().toString())
         val clock=Clock.fixed(Instant.parse("2027-01-05T09:00:00Z"),ZoneOffset.UTC)
-        val cfg="test;"+listOf(Sku.ROUTE_BASE,Sku.ROUTE_ENTERPRISE,Sku.MATRIX_BASE).joinToString(";"){
-            "${it.name},1770000000,1830000000,${it.unit},31,31,500,true,true,true,true"
-        }
-        TravelMeter(file,cfg,clock).use { m->
-            m.confirm(Sku.ROUTE_BASE,40,30)
-            m.call(UsageCharge(Sku.ROUTE_ENTERPRISE)){}
-            assertThrows(UsageDenied::class.java){m.call(UsageCharge(Sku.ROUTE_ENTERPRISE)){}}
-            assertThrows(IllegalArgumentException::class.java){m.confirm(Sku.ROUTE_ENTERPRISE,0,0)}
+        TravelMeter(file,clock,routesEnabled=true).use { m->
+            m.confirm(Sku.ROUTE_BASE,10001,300)
+            m.call(UsageCharge(Sku.ROUTE_BASE)){}
+            assertEquals(10002,m.views(listOf(Sku.ROUTE_BASE)).single().month.used)
             val c=RequestCosts.routes(true,2,2)
             m.call(c){}
             assertThrows(java.io.IOException::class.java){m.call(c){throw java.io.IOException()}}
@@ -267,7 +279,11 @@ class TravelServicesTest {
             m.call(c){}
             assertThrows(IllegalArgumentException::class.java){m.confirm(c.sku,12,12)}
             m.confirm(c.sku,16,12)
-            assertEquals(16,m.views().single{it.sku==c.sku}.month.used)
+            m.call(RequestCosts.routes(true,7,7)){}
+            val v=m.views(listOf(c.sku)).single()
+            assertEquals(4,v.month.requests)
+            assertEquals(65,v.month.used)
+            assertEquals(9935,v.remaining)
         }
         file.delete()
     }

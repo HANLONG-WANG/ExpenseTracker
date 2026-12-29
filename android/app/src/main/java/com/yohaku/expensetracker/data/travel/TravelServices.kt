@@ -34,9 +34,22 @@ data class FoundPlace(val id:String,val fields:PlaceFields,val extra:PlaceExtra=
                       val openNow:Boolean?=null)
 data class Forecast(val code:Int?,val high:Double?,val low:Double?,val rain:Int?,val hours:List<Pair<String,Double?>>,
                     val fetched:Instant,val expires:Instant,val precipitation:List<Int?> = emptyList())
-data class RouteStep(val mode:String,val line:String,val departure:String?,val arrival:String?,val from:String?,
+data class RouteStep(val mode:String,val line:String,val departure:Instant?,val arrival:Instant?,val from:String?,
     val to:String?,val duration:Long?,val meters:Int?,val path:List<GeoPoint>,val agencies:List<String>)
-data class RouteAnswer(val steps:List<RouteStep>,val seconds:Long,val meters:Int?,val fare:String?)
+
+data class RouteAnswer(val steps:List<RouteStep>,val seconds:Long,val meters:Int?,val fare:String?) {
+    // Scheduled departures and arrivals can differ from the requested time.
+    fun times(query:RouteQuery):Pair<Instant,Instant>? {
+        val at=query.at?.takeUnless{query.mode==RouteMode.DRIVE}?:return null
+        val first=steps.indexOfFirst{it.departure!=null}
+        val last=steps.indexOfLast{it.arrival!=null}
+        val start=if(first<0)null else steps[first].departure?.minusSeconds(steps.take(first).sumOf{it.duration?:0L})
+        val end=if(last<0)null else steps[last].arrival?.plusSeconds(steps.drop(last+1).sumOf{it.duration?:0L})
+        val elapsed=seconds.routeMinutes*60
+        val departure=start?:end?.minusSeconds(elapsed)?:if(query.arriveBy)at.minusSeconds(elapsed)else at
+        return departure to (end?:departure.plusSeconds(elapsed))
+    }
+}
 
 private fun JSONObject.str(k:String)=if(isNull(k))null else getString(k).takeIf{it.isNotBlank()}
 private fun JSONObject.number(k:String)=if(isNull(k))null else getDouble(k)
@@ -198,7 +211,8 @@ internal class TravelServices(private val http:Transport,private val language:St
         require(query.googleProblem(now)==null)
         val body=JSONObject().put("origin",query.origin.waypoint()).put("destination",query.destination.waypoint())
             .put("travelMode",query.mode.name).put("languageCode",language).put("computeAlternativeRoutes",true)
-            .put(if(query.arriveBy)"arrivalTime" else "departureTime",query.at.toString())
+        // Basic driving uses TRAFFIC_UNAWARE, which rejects a departure timestamp.
+        if(query.mode!=RouteMode.DRIVE)body.put(if(query.arriveBy)"arrivalTime" else "departureTime",requireNotNull(query.at).toString())
         if(lessWalking && query.mode==RouteMode.TRANSIT)body.put("transitPreferences",JSONObject().put("routingPreference","LESS_WALKING"))
         val mask="routes.duration,routes.distanceMeters,routes.travelAdvisory.transitFare,routes.legs.steps.travelMode,routes.legs.steps.transitDetails,routes.legs.steps.staticDuration,routes.legs.steps.distanceMeters,routes.legs.steps.polyline.geoJsonLinestring"
         body.put("polylineEncoding","GEO_JSON_LINESTRING")
@@ -212,7 +226,7 @@ internal class TravelServices(private val http:Transport,private val language:St
                 val stops=transit?.optJSONObject("stopDetails")
                 val shape=step.optJSONObject("polyline")?.optJSONObject("geoJsonLinestring")?.optJSONArray("coordinates")
                 RouteStep(step.getString("travelMode"),line?.str("nameShort")?:line?.optString("name").orEmpty(),
-                    stops?.str("departureTime"),stops?.str("arrivalTime"),stops?.optJSONObject("departureStop")?.str("name"),
+                    stops?.str("departureTime")?.let(Instant::parse),stops?.str("arrivalTime")?.let(Instant::parse),stops?.optJSONObject("departureStop")?.str("name"),
                     stops?.optJSONObject("arrivalStop")?.str("name"),step.seconds("staticDuration"),step.number("distanceMeters")?.toInt(),
                     List(shape?.length()?:0){i->shape!!.getJSONArray(i).let{GeoPoint(it.getDouble(1),it.getDouble(0))}},
                     line?.items("agencies").orEmpty().map{it.getString("name")+" "+it.optString("uri")})

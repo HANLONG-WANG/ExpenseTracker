@@ -8,6 +8,7 @@ import com.yohaku.expensetracker.domain.travel.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import com.yohaku.expensetracker.ui.features.travel.LocalUsageMeter
+import com.yohaku.expensetracker.ui.features.travel.LocalRouteService
 import com.yohaku.expensetracker.ui.features.travel.LocalPlaceSearch
 import com.yohaku.expensetracker.ui.features.travel.SearchPage
 import com.yohaku.expensetracker.ui.theme.YohakuTheme
@@ -36,6 +37,7 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class TravelMapFlowTest {
     private val width=if(testOption("narrow"))320 else 384
+    private val walkAction=if(BuildConfig.TRAVEL_ROUTES.isEmpty())"walk-disabled" else "walk-find"
     @get:Rule(order=0) val metrics=object:org.junit.rules.ExternalResource(){
         override fun before(){TravelTestActivity.width=width}
         override fun after(){TravelTestActivity.width=null}
@@ -479,7 +481,152 @@ class TravelMapFlowTest {
 
     private fun withMeter(block:(TravelMeter)->Unit){
         val file=File(context.cacheDir,"meter-"+UUID.randomUUID())
-        try{TravelMeter(file,"",placesEnabled=true).use(block)}finally{file.delete()}
+        try{TravelMeter(file,placesEnabled=true,routesEnabled=true).use(block)}finally{file.delete()}
+    }
+
+    @Test fun onlineRoutesAndInsertion()=withLedger{repo,vm,prefs,_->
+        val file=File(context.cacheDir,"meter-"+UUID.randomUUID())
+        val meter=TravelMeter(file,routesEnabled=true)
+        val releaseWalk=java.util.concurrent.CountDownLatch(1)
+        val offline=java.util.concurrent.atomic.AtomicBoolean(true)
+        val service=TravelServices(Transport{request,cost->meter.call(cost){
+            val body=org.json.JSONObject(okio.Buffer().also{request.body!!.writeTo(it)}.readUtf8())
+            val mode=body.getString("travelMode")
+            if(mode=="WALK" && !cost.sku.matrix)check(releaseWalk.await(10,java.util.concurrent.TimeUnit.SECONDS))
+            if(mode=="BICYCLE" && offline.getAndSet(false))throw java.io.IOException()
+            val path=""""polyline":{"geoJsonLinestring":{"coordinates":[[-122.42,37.77],[-122.413,37.771],[-122.41,37.775]]}}"""
+            val step="""{"travelMode":"$mode","staticDuration":"61s",$path}"""
+            when{
+                cost.sku.matrix && cost.units==9->{
+                    fun longitudes(side:String)=body.getJSONArray(side).let{all->List(all.length()){i->
+                        all.getJSONObject(i).getJSONObject("waypoint").getJSONObject("location")
+                            .getJSONObject("latLng").getDouble("longitude")
+                    }}
+                    check(longitudes("origins")==listOf(-122.42,-122.41,-122.415))
+                    check(longitudes("destinations")==listOf(-122.41,-122.415,-122.40))
+                    """[{"originIndex":2,"destinationIndex":2,"condition":"ROUTE_EXISTS","duration":"720s"},
+                        {"destinationIndex":2,"condition":"ROUTE_EXISTS","duration":"600s"},
+                        {"originIndex":1,"destinationIndex":2,"condition":"ROUTE_EXISTS","duration":"900s"},
+                        {"destinationIndex":1,"condition":"ROUTE_EXISTS","duration":"480s"},
+                        {"condition":"ROUTE_EXISTS","duration":"900s"}]"""
+                }
+                cost.sku.matrix->{
+                    check(cost.units==4 && body.getJSONArray("origins").length()==2 && body.getJSONArray("destinations").length()==2)
+                    """[{"originIndex":1,"destinationIndex":1,"condition":"ROUTE_EXISTS","duration":"121s"},
+                        {"destinationIndex":1,"condition":"ROUTE_EXISTS","duration":"180s"},
+                        {"condition":"ROUTE_EXISTS","duration":"61s"}]"""
+                }
+                mode=="TRANSIT"->"""{"routes":[{"duration":"720s","distanceMeters":2700,
+                    "travelAdvisory":{"transitFare":{"currencyCode":"USD","units":"2","nanos":500000000}},
+                    "legs":[{"steps":[{"travelMode":"WALK","staticDuration":"90s"},{"travelMode":"WALK","staticDuration":"30s"},
+                    {"travelMode":"TRANSIT","staticDuration":"600s",$path,"transitDetails":{
+                    "transitLine":{"nameShort":"N","agencies":[{"name":"City Bus","uri":"https://example.org"}]},
+                    "stopDetails":{"departureTime":"2027-02-09T07:58:00Z","arrivalTime":"2027-02-09T08:08:00Z",
+                    "departureStop":{"name":"Park"},"arrivalStop":{"name":"Market"}}}}]}]},
+                    {"duration":"900s","legs":[{"steps":[]}]}]}"""
+                else->"""{"routes":[{"duration":"121s","distanceMeters":230,"legs":[{"steps":[$step,$step]}]}]}"""
+            }.toByteArray()
+        }},"ja")
+        fun waitFor(tag:String)=ui.waitUntil(10000){
+            check(vm.error.value==null){vm.error.value.toString()}
+            !vm.busy.value && ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+        fun close(){ui.onAllNodesWithTag("sheet-close").onLast().performClick();ui.waitForIdle()}
+        try{
+            meter.confirm(Sku.ROUTE_BASE,9999,1)
+            meter.confirm(Sku.MATRIX_BASE,9990,2)
+            ui.setContent{CompositionLocalProvider(LocalRouteService provides service,LocalUsageMeter provides meter){
+                NativeApp(vm,haptics=RecordingHapticOutput())
+            }}
+            val r=vm.travel
+            val date="2027-02-08"
+            for((theme,language) in testLooks(this@TravelMapFlowTest)){
+                val label="$theme-$language"
+                val b=repo.createBook("合成",Currency.JPY,theme,language)
+                repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true))
+                repo.setActivityMode(b,true)
+                val a=repo.saveActivity(b,"湾岸",date,"2027-02-10",Money(Currency.JPY,180000),true)
+                repo.setActivityMode(b,true,a)
+                val city=City(b,name="San Francisco",country="US",zoneId="America/Los_Angeles")
+                check(r.commit(r.preview(b,a,TripAction.SAVE,TripSettings(city.zoneId,cities=listOf(city)))))
+                suspend fun place(name:String,lon:Int)=r.savePlace(b,null,PlaceFields(name,latE7=377700000,lngE7=lon),
+                    Preference(),Tags(),city,addTo=a)
+                val start=place("公園",-1224200000)
+                val end=place("市場",-1224100000)
+                val middle=place("書店",-1224150000)
+                val port=place("港",-1224000000)
+                val stops=listOf(Stop(date=date,title="公園",place=start.id,revision=start.currentRevisionId,minutes=30,mode="FLEX",time="09:00"),
+                    Stop(date=date,title="市場",place=end.id,revision=end.currentRevisionId,minutes=10,mode="FLEX"),
+                    Stop(date=date,title="港",place=port.id,revision=port.currentRevisionId,minutes=10,mode="FLEX"))
+                val initial=r.state(b,a)
+                check(r.applyPlan(r.previewPlan(initial,initial.plan.copy(nodes=stops).withMove(Move(stops[0].id,stops[1].id,minutes=8)))))
+                val saved=r.state(b,a).plan
+                prefs.select(b)
+                ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+                ui.runOnIdle{vm.navigate("life")}
+                tap("activity-open-$a");tap("nav-plan");tap("leg-"+stops[1].id);tap("leg-routes")
+                tap("route-find")
+                if(releaseWalk.count>0){
+                    tap("route-mode-DRIVE");ui.onNodeWithTag("route-find").assertIsEnabled()
+                    tap("route-mode-WALK");ui.onNodeWithTag("route-find").assertIsNotEnabled()
+                    releaseWalk.countDown()
+                }
+                waitFor("route-result")
+                ui.onNodeWithText("3 min · 230\u00a0m").performScrollTo()
+                ui.onNodeWithText("WALK",substring=true).assertDoesNotExist()
+                ui.onNodeWithTag("route-result").performScrollTo();shot("$label-walk")
+                tap("route-mode-DRIVE")
+                ui.onNodeWithTag("plan-field-at").assertDoesNotExist()
+                tap("route-find");waitFor("route-result")
+                tap("route-mode-BICYCLE")
+                if(offline.get()){
+                    tap("route-find")
+                    ui.waitUntil(10000){ui.onAllNodesWithText(if(language=="ja")"通信できません" else "网络不可用").fetchSemanticsNodes().isNotEmpty()}
+                }
+                tap("route-find");waitFor("route-result")
+                tap("route-mode-TRANSIT");tap("route-find");waitFor("route-result")
+                ui.onNodeWithText("USD 2.5").assertExists()
+                ui.onNodeWithText("2027-02-09",substring=true).assertExists()
+                ui.onNodeWithText("City Bus",substring=true).performScrollTo();shot("$label-transit")
+                tap("route-option-1")
+                ui.onNodeWithText("USD 2.5").assertDoesNotExist()
+                tap("route-usage");waitFor("usage-MATRIX_BASE");shot("$label-overview")
+                ui.onNodeWithTag("usage-MATRIX_BASE").performScrollTo();shot("$label-routes")
+                tap("usage-MATRIX_BASE")
+                ui.onNodeWithTag("plan-field-cap").assertDoesNotExist()
+                shot("$label-elements")
+                repeat(4){close()}
+                tap("nav-map");tap("map-search");tap("near-"+middle.id);tap("place-to-plan")
+                tap("select-trigger-"+if(language=="ja")"この予定の前に挿入" else "插入到此站前")
+                ui.onAllNodes(hasText("市場") and hasClickAction()).onLast().performScrollTo().performClick()
+                waitFor("walk-find")
+                ui.onNodeWithTag("walk-find").performScrollTo()
+                shot("$label-preview")
+                tap("walk-find");waitFor("walk-result")
+                ui.onNodeWithText("2+3 = 5\u00a0min").assertExists()
+                ui.onNodeWithTag("walk-result").performScrollTo();shot("$label-matrix")
+                val replace=if(language=="ja")"toggle-この自由予定を置き換える" else "toggle-替换此自由站"
+                tap(replace);waitFor("walk-find")
+                ui.onNodeWithTag("walk-find").performScrollTo().assertTextContains("9",substring=true)
+                shot("$label-replace-request")
+                tap("walk-find");waitFor("walk-result")
+                ui.onNodeWithText("15+15 = 30\u00a0min").assertExists()
+                ui.onNodeWithText("8+12 = 20\u00a0min").assertExists()
+                ui.onNodeWithText("-10 min").assertExists()
+                ui.onNodeWithTag("walk-result").performScrollTo();shot("$label-replaced")
+                tap(replace);waitFor("walk-result")
+                ui.onNodeWithText("2+3 = 5\u00a0min").assertExists()
+                tap("walk-usage");waitFor("usage-MATRIX_BASE");shot("$label-totals")
+                assertEquals(saved,r.state(b,a).plan)
+                ui.runOnIdle{vm.selectBook(b)}
+                ui.waitUntil(10000){!vm.busy.value}
+            }
+            val count=testLooks(this@TravelMapFlowTest).size
+            val totals=meter.views().associateBy{it.sku}
+            assertEquals(4*count+1,totals.getValue(Sku.ROUTE_BASE).month.requests)
+            assertEquals(2*count,totals.getValue(Sku.MATRIX_BASE).month.requests)
+            assertEquals(9990+13*count,totals.getValue(Sku.MATRIX_BASE).month.used)
+        }finally{meter.close();file.delete()}
     }
 
     @Test fun placesUsage()=withMeter{meter->
@@ -718,11 +865,14 @@ class TravelMapFlowTest {
                 waitFor("route-problem-COUNTRY")
                 ui.onNodeWithTag("route-city-"+oldPin.id).performScrollTo()
                 shot("$look-city");tap("route-city-"+oldPin.id);tap("city-"+city.id)
-                waitFor("walk-disabled")
-                ui.onNodeWithTag("walk-disabled").performScrollTo();shot("$look-walk")
+                waitFor(walkAction)
+                ui.onNodeWithTag(walkAction).performScrollTo();shot("$look-walk")
                 tap("insert-apply");waitFor("plan-apply");tap("plan-apply");waitFor("nav-plan")
                 val added=r.state(b,a).plan.stops(pinDay).single{it.place==pin.place.id}
-                tap("nav-plan");tap("leg-"+added.id);tap("leg-routes");waitFor("route-disabled")
+                tap("nav-plan");tap("leg-"+added.id);tap("leg-routes");waitFor(if(BuildConfig.TRAVEL_ROUTES.isEmpty())"route-disabled" else "route-find")
+                ui.onNodeWithTag("route-mode-TRANSIT").assertDoesNotExist()
+                ui.onNodeWithTag("route-mode-BICYCLE").assertDoesNotExist()
+                ui.onNodeWithTag("route-timetable").assertExists()
                 shot("$look-route")
                 repeat(2){ui.onAllNodesWithTag("sheet-close").onLast().performClick();ui.waitForIdle()}
                 tap("nav-map");tap("map-day-1");waitFor("map-row-"+nodes.first().id)
@@ -1289,10 +1439,10 @@ class TravelMapFlowTest {
                 ui.onNodeWithTag("plan-field-$key").performScrollTo().performTextReplacement(value)
                 androidx.test.espresso.Espresso.closeSoftKeyboard();ui.waitForIdle()
             }
-            tap("route-city-"+old.id);tap("city-"+city.id);waitFor("walk-disabled")
+            tap("route-city-"+old.id);tap("city-"+city.id);waitFor(walkAction)
             ui.onNodeWithTag("select-trigger-"+position).assertTextContains("終点")
             for((key,value) in inputs)ui.onNodeWithTag("plan-field-$key").assertTextContains(value)
-            ui.onNodeWithTag("walk-disabled").performScrollTo();shot("$look-retained")
+            ui.onNodeWithTag(walkAction).performScrollTo();shot("$look-retained")
             tap("insert-apply");waitFor("plan-apply")
             ui.onNodeWithText("09:00 駅 → 09:42 旧地点 → 10:35 終点",substring=true).assertExists()
             ui.onAllNodesWithText("1,500",substring=true).onLast().assertExists()

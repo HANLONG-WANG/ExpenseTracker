@@ -51,7 +51,6 @@ MAPS_KEY=
 MAPS_VERIFIED=false
 PLACES=
 ROUTES=
-LIMITS=
 ```
 
 `MAPS_VERIFIED` 只接受空值、小写 `true` 或 `false`，不要加尾空格。仅当同一来源的 `MAPS_KEY` 非空且 `MAPS_VERIFIED=true` 时，构建才将密钥写入 Manifest 并开启 `TRAVEL_MAPS`。Gradle 配置阶段会检查两个变体，Release 配置格式有误也会阻止 Debug 构建。
@@ -66,7 +65,7 @@ LIMITS=
 
 接入 Places API (New) 时，在对应变体的 `PLACES` 填入独立的 Android 密钥，仅允许 Places API (New) 和获准的包名、SHA-1 组合。分别核验正确身份可用、错误身份被拒绝。禁止复用底图密钥或填入服务端、无限制密钥。留空时不请求 Places，无应用内输入。无需设置供应商日限或填写 `LIMITS`。本机按月估算各 SKU 的免费余量，超额只提醒，可能产生费用。多个安装或项目共用结算账号时须另外核对累计量。
 
-`ROUTES` 和 `LIMITS` 继续留空，路线与矩阵暂不开通。其[供应方限额证据](../docs/plans/travel-batch-d.md#构建与核对)要求不变。
+接入 Routes API 时，在对应变体的 `ROUTES` 填入仅允许 Routes API 和获准包名、SHA-1 的独立密钥。该项同时启用路线与矩阵，留空时两者关闭。构建会拒绝同一变体内与底图或 Places 复用密钥。旧 `LIMITS` 已忽略。分别核对路线与矩阵的移动应用身份限制及费用。按[各自计费档](../docs/plans/travel-batch-d.md#构建与核对)估算本机月度用量，超额仍可请求，可能收费。已有 1.3.1/code15 安装包不含本次接入。
 
 密钥可从生成清单、构建产物和 APK 中提取。配置文件、含密钥的日志、构建产物及安装包均不得上传到 GitHub，包括 Releases 和 Actions 制品。
 

@@ -178,15 +178,46 @@ import androidx.compose.ui.platform.LocalUriHandler
     }
 }
 
+internal val LocalRouteService=staticCompositionLocalOf<TravelServices?>{null}
+
+// The page owns the jobs. Switching inputs only changes which result is observed.
+// Both the pending marker (null) and completed values are published on the UI thread.
+internal class RouteRequests<K:Any,V:Any>(private val scope:CoroutineScope){
+    private val entries=mutableStateMapOf<K,Result<V>?>()
+
+    fun canRequest(query:K)=query !in entries || entries[query]?.isFailure==true
+
+    @Composable fun Query(query:K,label:String,tag:String,primary:Boolean=false,fetch:()->V,display:@Composable (V)->Unit){
+        val result=entries[query]
+        val value=result?.getOrNull()
+        if(value!=null){
+            key(query){display(value)}
+            return
+        }
+        val ready=canRequest(query)
+        YButton(if(ready)label else word("查询中","検索中"),{
+            if(canRequest(query)){
+                entries[query]=null
+                scope.launch{
+                    entries[query]=try{Result.success(withContext(Dispatchers.IO){fetch()})}
+                    catch(e:CancellationException){throw e}
+                    catch(e:Exception){Result.failure(e)}
+                }
+            }
+        },Modifier.testTag(tag),primary=primary,enabled=ready)
+        result?.exceptionOrNull()?.let{e->
+            YText(if(e is java.io.IOException)word("网络不可用","通信できません")else failure(e))
+        }
+    }
+}
+
+@Composable internal fun <K:Any,V:Any> rememberRouteRequests(vararg keys:Any?):RouteRequests<K,V>{
+    val scope=rememberCoroutineScope()
+    return remember(*keys){RouteRequests(scope)}
+}
+
 @Composable internal fun PlanUi.RoutePage(target:String){
     val (a,b)=p.stops(date).pairs().find{it.second.id==target}?:return
-    val api=services()
-    val scope=rememberCoroutineScope()
-    val f=fields(editing=false){
-        this["mode"]="WALK"
-        this["at"]=p.times(date).rows.find{it.stop.id==a.id}?.finish?.clockAt(day.zone)?:day.start?:"08:30"
-    }
-    val allowed=remember(t.bookId,t.walkPreference){mutableMapOf<RouteQuery,List<RouteAnswer>>()}
     val first=place(a.endpoint)
     val last=place(b.place)
     val endRevision=p.orders.flatMap{it.segments}.find{it.id==a.segment}?.destinationRev
@@ -194,64 +225,128 @@ import androidx.compose.ui.platform.LocalUriHandler
     val ends by key(first,last,ids){produceState<List<RouteSite>>(emptyList()) {
         value=listOf(vm.travel.routeSite(first,ids[0]),vm.travel.routeSite(last,ids[1]))
     }}
-    val start=ends.getOrNull(0)?.endpoint
-    val end=ends.getOrNull(1)?.endpoint
-    var error by remember{mutableStateOf<Throwable?>(null)}
-    var answers by remember{mutableStateOf<List<RouteAnswer>?>(null)}
-    var busy by remember{mutableStateOf(false)}
+    val finish=p.times(date).rows.find{it.stop.id==a.id}?.finish
+    val localDate=finish?.atZone(ZoneId.of(day.zone))?.toLocalDate()?.toString()?:date
+    val f=fields(date,target,editing=false){
+        this["mode"]="WALK"
+        this["at"]=finish?.clockAt(day.zone)?:day.start?:"08:30"
+    }
+    val supplied=LocalRouteService.current
+    val api=supplied?:services()
+    val requests=rememberRouteRequests<RouteQuery,List<RouteAnswer>>(t.bookId,t.tripUuid,t.walkPreference,api)
     TravelPage(word("比较路线","経路を比較"),close){
-        YText((first?.fields?.name?:a.title)+" → "+b.title,18)
-        f.choice("mode",word("方式","移動手段"),listOf("WALK" to word("步行","徒歩"),"DRIVE" to word("驾车","車"),
-            "BICYCLE" to word("自行车","自転車"),"TRANSIT" to word("公共交通","公共交通")))
-        val mode=RouteMode.valueOf(f["mode"])
-        if(mode==RouteMode.TRANSIT){
-            f.toggle("arrival",word("按抵达时间","到着時刻指定"))
-            YLink(travelText(R.string.travel_timetable),{show("transit",target)})
-        }
-        f.field("at",date+" · "+day.zone,hint="HH:mm")
-        val at=runCatching{Stamp(date,f["at"],day.zone).instant}.getOrNull()
-        val query=if(start!=null && end!=null && at!=null)RouteQuery(start,end,mode,at,mode==RouteMode.TRANSIT && f.yes("arrival"))else null
-        val issue=ends.firstNotNullOfOrNull{it.problem}?:query?.googleProblem(vm.repository.clock.instant())
-        LaunchedEffect(query){answers=null;error=null}
+        val origin=first?.fields?.name?:a.title
+        YText(origin+" → "+b.title,18)
         if(ends.isEmpty())return@TravelPage
-        if(query==null || issue!=null)RouteNotice(issue,ends)
-        else if(BuildConfig.TRAVEL_ROUTES.isEmpty())YText(blockedRoute(),modifier=Modifier.testTag("route-disabled"))
-        else YButton(word("发送端点查路线","両地点を送信して検索"),{scope.launch{
-            busy=true
-            try{answers=allowed.getOrPut(query){withContext(Dispatchers.IO){api.routes(query,vm.repository.clock.instant(),t.walkPreference=="LESS")}}}
-            catch(e:Exception){error=e}finally{busy=false}
-        }},enabled=!busy)
-        if(error!=null)YText(failure(error))
-        if(answers?.isEmpty()==true)YText(word("未找到路线","該当経路なし"))
-        answers.orEmpty().forEach{answer->
-            TripCard {
-                val previous=p.moves.find{it.active && it.pair==(a.id to b.id)}
-                val minutes=previous?.ride
-                val prior=p.costs.firstOrNull{it.target==previous?.id}?.amount
-                if(minutes!=null)FactRow(word("移动分钟","移動時間"),"$minutes → "+(answer.seconds+59)/60)
-                if(prior!=null)FactRow(word("费用","費用"),prior.display()+" → "+(answer.fare?:"—"))
-                YText("Google Maps · ${answer.seconds/60} min · ${answer.meters?:"—"} m")
-                YText(answer.fare?:word("费用待查","費用未確認"))
-                if(mode in listOf(RouteMode.WALK,RouteMode.BICYCLE))YText(word("测试版，可能缺少人行道或自行车道","ベータ版。歩道・自転車道が未収録の場合があります"))
-                val lines=answer.steps.filter{it.path.size>1}.map{Line(it.path,2,"",true)}
-                if(lines.isNotEmpty() && BuildConfig.TRAVEL_MAPS)GeoMap(emptyList(),lines,Modifier.fillMaxWidth().height(180.dp),remember{Viewport().apply{go(lines.first().points.first())}})
-                var cursor=if(query?.arriveBy==true)at?.minusSeconds(answer.seconds)else at
-                answer.steps.forEach{step->
-                    val depart=step.departure?.let{Instant.parse(it)}
-                    val arrive=step.arrival?.let{Instant.parse(it)}
-                    val wait=depart?.let{cursor?.untilMinutes(it)}
-                    if(wait!=null && wait>0)YText(word("候车 $wait 分钟","待ち $wait 分"))
-                    YText(listOfNotNull(step.mode,step.line,step.from,depart?.clockAt(day.zone),step.to,arrive?.clockAt(day.zone),step.duration?.let{"${it/60} min"}).joinToString(" · "))
-                    step.agencies.forEach{YText(it,12)}
-                    cursor=arrive?:step.duration?.let{cursor?.plusSeconds(it)}
-                }
+        val start=ends.first().endpoint
+        val end=ends.last().endpoint
+        val issue=ends.firstNotNullOfOrNull{it.problem}
+        val japan=ends.any{it.endpoint?.country=="JP"}
+        if(japan){
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                MapActions(vm,Endpoint(b.title,b.place,b.revision),Endpoint(origin,a.endpoint,ids[0]),t,a.id to b.id)
+                YLink(travelText(R.string.travel_timetable),{show("transit",target)},Modifier.testTag("route-timetable"))
             }
         }
-        YLink(travelText(R.string.travel_usage),{show("usage")})
+        YLink(travelText(R.string.travel_usage),{show("usage")},Modifier.testTag("route-usage"))
+        if(start==null || end==null || issue!=null){RouteNotice(issue,ends);return@TravelPage}
+        val modes=listOf(RouteMode.WALK,RouteMode.DRIVE,RouteMode.BICYCLE,RouteMode.TRANSIT)
+            .filter{RouteQuery(start,end,it,null).coverageProblem()==null}
+        if(modes.isEmpty()){RouteNotice(RouteProblem.REGION,ends);return@TravelPage}
+        val mode=modes.find{it.name==f["mode"]}?:modes.first()
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            for(option in modes)YRadioChip(when(option){
+                RouteMode.WALK->word("步行","徒歩")
+                RouteMode.DRIVE->word("驾车","車")
+                RouteMode.BICYCLE->word("自行车","自転車")
+                RouteMode.TRANSIT->word("公共交通","公共交通")
+            },mode==option,{f["mode"]=option.name},Modifier.testTag("route-mode-"+option.name))
+        }
+        val arrival=mode==RouteMode.TRANSIT && f.yes("arrival")
+        if(mode==RouteMode.TRANSIT)f.toggle("arrival",word("按抵达时间","到着時刻指定"))
+        val stamp=if(mode==RouteMode.DRIVE){
+            YText(word("按平均路况估算","平均的な交通状況で推定"),13)
+            null
+        }else{
+            f.dateTime("at",if(arrival)word("抵达","到着")else word("出发","出発"),localDate,day.zone)
+            runCatching{f.stamp("at",localDate,day.zone)}.getOrNull()
+        }
+        val query=RouteQuery(start,end,mode,stamp?.instant,arrival)
+        val problem=query.googleProblem(vm.repository.clock.instant())
+        if(mode!=RouteMode.DRIVE && stamp==null){RouteNotice(null,ends);return@TravelPage}
+        if(problem!=null){RouteNotice(problem,ends);return@TravelPage}
+        if(supplied==null && BuildConfig.TRAVEL_ROUTES.isEmpty()){
+            YText(blockedRoute(),modifier=Modifier.testTag("route-disabled"));return@TravelPage
+        }
+        UsageWarnings(Sku.ROUTE_BASE)
+        requests.Query(query,word("发送端点查路线","両地点を送信して検索"),"route-find",primary=true,
+            fetch={api.routes(query,vm.repository.clock.instant(),t.walkPreference=="LESS")}){options->
+            if(options.isEmpty())YText(word("未找到路线","該当経路なし"))
+            else {
+                var selected by remember{mutableIntStateOf(0)}
+                YText("Google Maps",14,bold=true)
+                if(options.size>1)FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    options.forEachIndexed{i,route->YRadioChip("${i+1} · ${route.seconds.routeMinutes} min",
+                        selected==i,{selected=i},Modifier.testTag("route-option-$i"))}
+                }
+                val previous=p.moves.find{it.active && it.pair==(a.id to b.id)}
+                key(selected){RouteResult(options[selected],query,stamp?.zone?:day.zone,previous,supplied!=null)}
+            }
+        }
     }
 }
-@Composable internal fun blockedRoute()=word("服务暂停 · 请核对凭据及费用保障","サービス停止中 · 認証・料金上限を確認")
 
+@Composable private fun PlanUi.RouteResult(answer:RouteAnswer,query:RouteQuery,zone:String,previous:Move?,synthetic:Boolean){
+    val transit=query.mode==RouteMode.TRANSIT
+    val times=answer.times(query)
+    val distance=answer.meters?.let{" · "+travelLength(it.toLong())}.orEmpty()
+    val minutes=answer.seconds.routeMinutes
+    fun Instant.dateAtZone()=atZone(ZoneId.of(zone)).toLocalDate()
+    TripCard(Modifier.fillMaxWidth().testTag("route-result")){
+        YText("$minutes min$distance",20,bold=true)
+        times?.let{(start,end)->
+            val endDate=if(start.dateAtZone()==end.dateAtZone())"" else "${end.dateAtZone()}\u00a0"
+            YText("${start.dateAtZone()} ${start.clockAt(zone)} → $endDate${end.clockAt(zone)}",15)
+        }
+        previous?.ride?.let{FactRow(word("移动分钟","移動時間"),"$it → $minutes")}
+        if(transit){
+            FactRow(word("票价","運賃"),answer.fare?:word("待查","未確認"))
+            p.costs.firstOrNull{it.target==previous?.id}?.amount?.let{FactRow(word("原计划费用","当初の費用"),it.display())}
+        }
+        val lines=remember(answer){answer.steps.filter{it.path.size>1}.map{Line(it.path,2,"",true)}}
+        if(lines.isNotEmpty() && (synthetic || googleMapAvailable())){
+            val pins=listOf(Pin("origin",word("起点","出発地"),"A",lines.first().points.first(),2),Pin("destination",word("终点","目的地"),"B",lines.last().points.last(),2))
+            GeoMap(pins,lines,Modifier.fillMaxWidth().height(195.dp),remember{Viewport(fitPaddingDp=48)})
+        }
+        if(query.mode in listOf(RouteMode.WALK,RouteMode.BICYCLE) || answer.steps.any{it.mode=="WALK"})
+            YText(word("测试版，可能缺少人行道或自行车道","ベータ版。歩道・自転車道が未収録の場合があります"),13)
+        if(transit)TransitSteps(answer.steps,times?.first,zone)
+    }
+}
+
+@Composable private fun TransitSteps(steps:List<RouteStep>,start:Instant?,zone:String){
+    var cursor=start
+    var walk=0L
+    for(step in steps){
+        if(step.mode=="WALK"){
+            walk+=step.duration?:0
+            cursor=step.duration?.let{cursor?.plusSeconds(it)}
+            continue
+        }
+        if(walk>0)YText(word("步行","徒歩")+" · ${walk.routeMinutes} min",14)
+        walk=0
+        val wait=step.departure?.let{time->cursor?.let{Duration.between(it,time).seconds}}
+        if(wait!=null && wait>0)YText(word("候车","待ち")+" · ${wait.routeMinutes} min",14)
+        YText(listOfNotNull(step.line.ifEmpty{null},step.duration?.let{"${it.routeMinutes} min"}).joinToString(" · "),16,bold=true)
+        YText(listOfNotNull(step.departure?.clockAt(zone),step.from).joinToString(" ")+" → "+
+            listOfNotNull(step.arrival?.clockAt(zone),step.to).joinToString(" "),14)
+        cursor=step.arrival?:step.duration?.let{cursor?.plusSeconds(it)}
+    }
+    if(walk>0)YText(word("步行","徒歩")+" · ${walk.routeMinutes} min",14)
+    steps.flatMap{it.agencies}.distinct().forEach{YText(it,12)}
+}
+
+@Composable internal fun blockedRoute()=word("未配置 Routes 密钥","Routes キー未設定")
 
 // This feed has no platform_code. Describe the boarding side by the actual service direction.
 private fun TransitFeed.direction(stop:TransitStop,field:String)=runs.mapNotNull{run->
@@ -268,6 +363,7 @@ private fun TransitFeed.direction(stop:TransitStop,field:String)=runs.mapNotNull
         RouteProblem.MISSING_POINT->word("请补充地点坐标","場所の座標を設定してください")
         RouteProblem.RIGHTS->word("坐标来源不允许发送到 Google 路线","この座標は Google 経路検索に送信できません")
         RouteProblem.REGION->word("此地区不支持该方式","この地域では未対応です")
+        RouteProblem.PAST_DEPARTURE->word("请选择未来的出发时间","今より後の出発時刻を選んでください")
         RouteProblem.DATE->word("此日期不可查询","指定日は検索対象外です")
         else->word("请核对出发时间","出発時刻を確認してください")
     },modifier=Modifier.testTag("route-problem-"+problem?.name))

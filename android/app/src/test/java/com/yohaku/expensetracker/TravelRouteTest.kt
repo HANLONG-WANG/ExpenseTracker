@@ -11,17 +11,25 @@ class TravelRouteTest {
         assertEquals(Sku.DETAILS_REVIEWS,RequestCosts.places("DETAILS",setOf("displayName"),true).sku)
         assertEquals(Sku.TEXT_PRO,RequestCosts.places("TEXT",setOf("id","photos")).sku)
         assertEquals(Sku.NEARBY_ENTERPRISE,RequestCosts.places("NEARBY",setOf("rating")).sku)
-        val now=Instant.parse("2027-01-10T02:00:00Z")
-        val partial=UsageTotals(1040,1040,1,null)
-        fun check(s:Sku,enabled:Boolean)=checkGoogleUsage(UsageCharge(s),null,now,partial,partial,0,enabled,true)
-        assertNull(check(Sku.PHOTO,true))
-        assertEquals(Block.CONFIGURATION,check(Sku.DETAILS_ID,false))
-        assertEquals(Block.CONFIGURATION,check(Sku.ROUTE_BASE,true))
-        assertEquals(Block.CONFIGURATION,check(Sku.MATRIX_BASE,true))
+        assertEquals(Sku.ROUTE_BASE,RequestCosts.routes(false,transit=true).sku)
+        assertEquals(Sku.ROUTE_PRO,RequestCosts.routes(false,traffic=true).sku)
+        assertEquals(Sku.MATRIX_ENTERPRISE,RequestCosts.routes(true,enterprise=true).sku)
         assertEquals(392,8*RequestCosts.routes(true,7,7).units)
         assertEquals(Instant.parse("2027-03-01T08:00:00Z"),UsagePeriod.at(Instant.parse("2027-03-01T07:59:59Z")).monthEnd)
         assertEquals(Instant.parse("2027-04-01T07:00:00Z"),UsagePeriod.at(Instant.parse("2027-03-13T07:59:59Z")).monthEnd)
     }
+    @Test fun replacementComparesBothOriginalLegsAndRequiresEverySegment(){
+        val points=(1..4).map{MapEndpoint(GeoPoint(43.0,140.0+it/100.0),"JP",setOf(TravelService.GOOGLE_ROUTES))}
+        val query=WalkQuery(points,Instant.EPOCH)
+        assertEquals(9,query.elements)
+        val seconds=mapOf((0 to 0) to 900L,(1 to 2) to 900L,(0 to 1) to 480L,(2 to 2) to 720L,(0 to 2) to 600L)
+        assertEquals(-10L,query.compare(seconds)!!.delta)
+        assertNull(query.compare(seconds-(1 to 2)))
+        assertNull(query.compare(seconds-(0 to 1)))
+        val walk=RouteQuery(points.first(),points.last(),RouteMode.WALK,Instant.EPOCH)
+        assertEquals(RouteProblem.PAST_DEPARTURE,walk.googleProblem(Instant.EPOCH.plusSeconds(1)))
+    }
+
     @Test fun manualEditPreservesOnlyTheSameRun(){
         val date="2027-02-10"
         val a=Stop(date=date,title="川白",place="a")

@@ -4,13 +4,13 @@
 
 > 第四阶段更新　用户同意开通 Google Maps 结算账户，要求应用本机统计请求与用量，不部署自建服务端。以下计量建议按新决定更新，价格与区域案例仍为首轮调研记录。实施时逐项复核，见[实施计划](plans/travel-implementation-plan.md#external)。
 
-> 第五阶段更新（2026-12-29）　用户决定 Places API (New) 按月显示本机请求、估算消耗和余量，接近和超出免费额度时提醒，仍可继续请求。下文关于供应商硬限额、按日分配和超额拦截的旧建议不再适用于 Places。超额可能收费，Android 身份与 API 用途限制仍须验证。见[最新用量规则](travel-plan.md#免费额度与用量提醒)。
+> 第五阶段更新（2026-12-29）　用户决定 Places API (New) 与 Routes API 均按月显示本机请求、估算消耗和余量，接近和超出免费额度时提醒，仍可继续请求。下文关于供应商硬限额、按日分配和超额拦截的旧建议不再适用于 Places、路线和矩阵。超额可能收费，Android 身份与 API 用途限制仍须验证。见[最新用量规则](travel-plan.md#免费额度与用量提醒)。
 
 ## 一、决策摘要
 
 **建议批准本地旅行功能和开放交通数据验证，暂不批准整套在线服务上线。** 旅行作为同一活动的扩展可以保留账本一致性。当前无法同时承诺日本全国公交自动规划、任意 Google 地点跨供应商使用、符合标准条款的地点永久留存和无任何超额计费。以下门槛独立判断，关闭某个渠道不取消对应产品目标。
 
-1. **地图与地点分开决策。** Android 原生地图不带 map ID 时对应无限免费 SKU，能做三套本地样式。仍须开通结算，必须隔离可能收费的功能。Places 与 Routes 超额可能收费。Places 按月估算并提醒，Routes 仍须验证费用限制。[Google 地图 SKU](https://developers.google.com/maps/billing-and-pricing/sku-details/maps) · [计费与免费额度](https://developers.google.com/maps/billing-and-pricing/overview)
+1. **地图与地点分开决策。** Android 原生地图不带 map ID 时对应无限免费 SKU，能做三套本地样式。仍须开通结算，必须隔离可能收费的功能。Places 与 Routes 超额可能收费。两项均按月估算并提醒，路线和矩阵按不同计费单位展示。[Google 地图 SKU](https://developers.google.com/maps/billing-and-pricing/sku-details/maps) · [计费与免费额度](https://developers.google.com/maps/billing-and-pricing/overview)
 2. **日本先做有证据的区域自动查询。** Google 排除日本交通合作方。NAVITIME 个人市场版受端点来源、禁止缓存、无时刻表及额外带宽费约束。首选从可再利用的 GTFS 开始，东京地铁、函馆市电按各自许可另审，札幌到小樽的 JR 路段仍缺已验证的数据来源。[Google FAQ](https://developers.google.com/maps/faq#transit_directions_countries) · [NAVITIME 市场参数](https://api-sdk.navitime.co.jp/api/specs/api_guide/route_transit.html) · [RapidAPI 资费](https://rapidapi.com/navitimejapan-navitimejapan/api/navitime-route-totalnavi/pricing)
 3. **同一地点只维护一套资料，后台标明来源。** 用户决定长期保存所选 Google 地点，并允许按选择用于旅行文件、云端办理及静态分享。Google 地图上直接跳 Yahoo、把 Google 返回的坐标交给第三方或混画外部路线均有授权风险。用独立的自有行程入口外跳，按字段记录来源。在线搜索、长期计划、静态分享分别生成数据视图。[Google 通用条款 §3.2.3](https://cloud.google.com/maps-platform/terms) · [服务特约 §§15、16、20](https://cloud.google.com/maps-platform/terms/maps-service-terms)
 4. **先改数据模型与交接协议，再接云端。** 旅行沿用活动起止日期，另需支持可不含本人的分摊、计划版本与事实隔离、有限范围的上下文、可独立领取的二进制文件。单凭增加几个命令无法满足。服务开关默认关闭，现有工作台的真实部署、文件处理能力及费用也要另验。
@@ -137,9 +137,11 @@
 [补全会话](https://developers.google.com/maps/documentation/places/web-service/session-pricing)容易错算。以 Essentials 结束，前 12 次补全逐次计费，第 13 次起入免费会话档，另算结束详情。仅取 IDs 或放弃，补全逐次计。以 Pro 或更高详情结束，补全进免费会话档，**结束详情按 Enterprise + Atmosphere**，即使没取评论也占其额度。预检同时留足放弃和结束两种可能，不提前返还预扣。
 
 - **八日示例**。假设每天 3 次 Nearby Pro、2 次 Text Pro、8 次独立 Details Enterprise、2 次独立带评论详情、12 张照片、6 次基础路线、一次 7×7 基础矩阵，全程分别 24、16、64、16、96、48、392。假定没有补全、重试或其他项目用量，理论费用 $0。相同负载 11 趟仅照片已达 1,056，超出 56 张为 $0.392。该案例说明免费余量没有整趟保证。
-- **字段和优化压力**。同月 1,200 次 Nearby Pro 免费，若每次带 rating，Enterprise 超 200 次即 $7。8 天每天 10 点、每天重试算 15 次完整 10×10 矩阵，共 12,000 元素，基础档超额 $10，若全为 Pro 则超额 $70。按请求数只会看到 120，严重低估。以上超额只用于说明风险，Places 提示后可继续使用，路线矩阵仍须提前限制。
+- **字段和优化压力**。同月 1,200 次 Nearby Pro 免费，若每次带 rating，Enterprise 超 200 次即 $7。8 天每天 10 点、每天重试算 15 次完整 10×10 矩阵，共 12,000 元素，基础档超额 $10，若全为 Pro 则超额 $70。按请求数只会看到 120，严重低估。以上超额只用于说明风险，按当前决策，地点、路线和矩阵均提示后可继续使用。
 
 ### 哪些服务能开
+
+以下保留第一阶段的费用控制方案。第五阶段 Places、路线和矩阵已改用月度估算和非阻断提醒，对这三项不再执行第 2、4、5 条中的强制封顶和基数缺失停用规则。
 
 1. **地图隔离。** [Android 必须开结算](https://developers.google.com/maps/documentation/android-sdk/usage-and-billing)。专用项目只启用 Maps SDK for Android，每个构建变体按包名和签名 SHA-1 限制独立 Key，加 API 限制。密钥由构建环境注入，APK 中可提取。禁 map ID、街景和其他收费入口，核实后台能否关掉同 SDK 的收费能力、滥用风险和实际 SKU。无法开结算或排除费用即不开内嵌地图。[Maps Demo Key](https://developers.google.com/maps/billing-and-pricing/overview) 仅原型且不含 Android 原生地图、照片、评论及矩阵。
 2. **收费 API 默认关。** [Google 配额说明](https://developers.google.com/maps/billing-and-pricing/manage-costs)建议按月额度除 31 向下取整，1,000、5,000、10,000 分别为每日 32、161、322，实际再留余量。同一方法多 SKU 按最低可触发额度合并限或固定白名单，矩阵限元素。只有 QPM、只有请求限而无法约束元素、共享账号其他使用者不受控、无提供方可靠封顶或计费条款不明均不放行。配额与结算可能有偏差，结算可滞后 48 小时。预算邮件、事后停 API 和本机计数都不能保障零账单。

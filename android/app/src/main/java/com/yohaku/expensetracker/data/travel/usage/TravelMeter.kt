@@ -11,36 +11,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 data class UsageView(val sku:Sku,val day:UsageTotals,val month:UsageTotals,val limit:Int,val reset:Instant,
-                     val checked:Instant?,val block:Block?,val masks:List<String>,val daily:Int?) {
+                     val checked:Instant?,val block:Block?,val masks:List<String>) {
     val remaining get()=when{
         sku.monthly==null->null
-        sku.places->(sku.monthly-month.used).coerceAtLeast(0)
+        sku.estimate->(sku.monthly-month.used).coerceAtLeast(0)
         else->month.remaining(limit)
     }
-    val placesWarning get()=sku.places && sku.monthly!=null && month.used>=sku.monthly*9/10
+    val warningThreshold get()=sku.estimate && sku.monthly!=null && month.used>=sku.monthly*9/10
 }
 class UsageDenied(val reason:Block):IllegalStateException(reason.name)
 
-/** Values are a release-time attestation, never a UI switch or a count restored from a book.
- * scope;SKU,fromEpoch,untilEpoch,unit,allDaily,thisDaily,thisMonthly,fullPeriodProof,enforced,isolated,mobileVerified;... */
-class TravelMeter(file:File,private val config:String=BuildConfig.TRAVEL_LIMITS,
-                  private val clock:Clock=Clock.systemUTC(),
-                  private val placesEnabled:Boolean=BuildConfig.TRAVEL_PLACES.isNotBlank()) : AutoCloseable {
+class TravelMeter(file:File,private val clock:Clock=Clock.systemUTC(),
+                  private val placesEnabled:Boolean=BuildConfig.TRAVEL_PLACES.isNotBlank(),
+                  private val routesEnabled:Boolean=BuildConfig.TRAVEL_ROUTES.isNotBlank()) : AutoCloseable {
     private val changes=MutableStateFlow(0)
     val revision:kotlinx.coroutines.flow.StateFlow<Int> get()=changes
-    private val scope=config.substringBefore(';').ifEmpty{"unconfigured"}
-    private val policies=if(scope=="unconfigured")emptyMap() else config.split(';').drop(1)
-        .groupBy{it.substringBefore(',')}.mapNotNull { (name,entries)->
-            val sku=Sku.entries.find{it.name==name && !it.places}?:return@mapNotNull null
-            val v=entries.singleOrNull()?.split(',')?.takeIf{it.size==11}?:return@mapNotNull null
-            try {
-                sku to SupplierLimit(Instant.ofEpochSecond(v[1].toLong()),Instant.ofEpochSecond(v[2].toLong()),
-                    v[3],v[4].toInt(),v[5].toInt(),v[6].toInt(),v[8].toBooleanStrict(),v[9].toBooleanStrict(),v[10].toBooleanStrict(),v[7].toBooleanStrict())
-            }catch(_:IllegalArgumentException){null}catch(_:DateTimeException){null}
-        }.toMap()
-    private val channelCaps=policies.entries.groupBy{it.key.method}.mapValues{(_,rows)->
-        rows.minOf{it.value.allocatedDaily}
-    }
     private val db=SQLiteDatabase.openOrCreateDatabase(file,null).apply {
         execSQL("""CREATE TABLE IF NOT EXISTS calls(seq INTEGER PRIMARY KEY,scope TEXT,op TEXT,attempt INTEGER,
             sku TEXT,method TEXT,mask TEXT,at INTEGER,units INTEGER,status TEXT,session TEXT,UNIQUE(scope,op,attempt,sku))""")
@@ -63,17 +48,17 @@ class TravelMeter(file:File,private val config:String=BuildConfig.TRAVEL_LIMITS,
         db.beginTransaction()
         try {return f().also{db.setTransactionSuccessful()}}finally{db.endTransaction()}
     }
-    // Keep the original installation ledger even when Routes later adds or renames its billing scope.
+    // Keep the original installation ledger for Places. Keys and books never partition usage.
     private fun namespace(s:Sku)=when {
-        s.places->PLACES_SCOPE
-        s.google->scope
+        s.routes->ROUTES_SCOPE
+        s.google->GOOGLE_SCOPE
         else->s.method
     }
     private fun int(sql:String,vararg args:String)=db.rawQuery(sql,arrayOf(*args)).use{
         if(it.moveToFirst()&&!it.isNull(0))it.getInt(0) else null
     }
     fun limit(s:Sku,cap:Int)=transaction {
-        require(!s.places && cap in 0..requireNotNull(s.monthly))
+        require(s==Sku.FORECAST && cap in 0..requireNotNull(s.monthly))
         prepare(s)
         db.execSQL("UPDATE settings SET cap=? WHERE scope=? AND sku=?",arrayOf<Any>(cap,namespace(s),s.name))
     }
@@ -81,7 +66,7 @@ class TravelMeter(file:File,private val config:String=BuildConfig.TRAVEL_LIMITS,
         db.execSQL("INSERT OR IGNORE INTO settings VALUES(?,?,?,?)",arrayOf<Any>(namespace(s),s.name,s.monthly?:0,clock.millis()))
     }
     fun confirm(s:Sku,month:Int,day:Int)=transaction {
-        require(day in 0..month && s.google && s.monthly!=null && (s.places || month<=s.monthly))
+        require(day in 0..month && s.estimate && s.monthly!=null)
         val now=clock.instant()
         val period=UsagePeriod.at(now)
         val prior=view(UsageCharge(s),now)
@@ -95,7 +80,7 @@ class TravelMeter(file:File,private val config:String=BuildConfig.TRAVEL_LIMITS,
             db.execSQL("INSERT OR REPLACE INTO verified VALUES(?,?,?,?,(SELECT coalesce(max(seq),0) FROM calls),?)",
                 arrayOf<Any>(key,s.name,bucket,value,clock.millis()))
         }
-    }.also { if(s.places)changes.update{it+1} }
+    }.also { changes.update{it+1} }
     fun views(skus:Collection<Sku> = Sku.entries)=transaction {
         val now=clock.instant()
         skus.map{view(UsageCharge(it),now)}
@@ -106,9 +91,8 @@ class TravelMeter(file:File,private val config:String=BuildConfig.TRAVEL_LIMITS,
         val key=namespace(s)
         val pt=UsagePeriod.at(now)
         val forecast=s==Sku.FORECAST
-        val cap=if(s.places)s.monthly?:0 else int("SELECT cap FROM settings WHERE scope=? AND sku=?",key,s.name)!!
-        val policy=policies[s]
-        var checked=policy?.verified
+        val cap=if(s.estimate)s.monthly?:0 else int("SELECT cap FROM settings WHERE scope=? AND sku=?",key,s.name)!!
+        var checked:Instant?=null
         fun totals(from:Instant,bucket:String):UsageTotals {
             var base=if(s.monthly==null || int("SELECT count(*) FROM settings WHERE scope=? AND sku=? AND since<=?",key,s.name,from.toEpochMilli().toString())==1)0 else null
             var watermark=0L
@@ -132,24 +116,16 @@ class TravelMeter(file:File,private val config:String=BuildConfig.TRAVEL_LIMITS,
             forecast ->if(month.used+c.units>cap)Block.MONTHLY else forecastWindows.firstOrNull{(seconds,rule)->
                 totals(now.minusSeconds(seconds),"").used+c.units>rule.first
             }?.second?.second
-            else ->checkGoogleUsage(c,policy,now,day,month,cap,!s.places || placesEnabled,trusted)
+            s.places && !placesEnabled || s.routes && !routesEnabled ->Block.CONFIGURATION
+            s.monthly!=null && !trusted ->Block.CLOCK
+            else ->null
         }
-        val total=if(policy!=null && s.google)Sku.entries.filter{it.method==s.method}.sumOf{tier->
-            val date=pt.day.toString()
-            int("""SELECT coalesce((SELECT base FROM verified WHERE scope=? AND sku=? AND period=?),0)
-                + coalesce(sum(units),0) FROM calls WHERE scope=? AND sku=? AND at>=? AND status!='RELEASED'
-                AND seq>coalesce((SELECT watermark FROM verified WHERE scope=? AND sku=? AND period=?),0)""",
-                key,tier.name,date,key,tier.name,pt.day.atStartOfDay(UsagePeriod.pacific).toInstant().toEpochMilli().toString(),
-                key,tier.name,date)?:0
-        } else 0
-        val methodLimit=channelCaps[s.method]
-        val shared=if(methodLimit!=null && total.toLong()+c.units>methodLimit)Block.DAILY else null
         val masks=db.rawQuery("""SELECT mask,count(*),sum(units) FROM calls WHERE scope=? AND sku=? AND at>=?
             AND status NOT IN ('RESERVED','RELEASED') GROUP BY mask""",arrayOf(key,s.name,
             (if(forecast)now.minusSeconds(31*86400)else pt.monthStart).toEpochMilli().toString())).use{
             buildList{while(it.moveToNext())add(it.getString(0)+" × "+it.getInt(1)+" · "+it.getInt(2))}
         }
-        return UsageView(s,day,month,minOf(cap,policy?.allocatedMonthly?:cap),pt.monthEnd,checked,block?:shared,masks,methodLimit)
+        return UsageView(s,day,month,cap,pt.monthEnd,checked,block,masks)
     }
 
     fun reserve(charges:List<UsageCharge>,op:String,attempt:Int=1)=transaction {
@@ -165,21 +141,13 @@ class TravelMeter(file:File,private val config:String=BuildConfig.TRAVEL_LIMITS,
     }
     fun transition(op:String,attempt:Int,status:String)=transaction {
         val prior=when(status){"RELEASED","IN_FLIGHT"->"RESERVED";"SENT","UNKNOWN"->"IN_FLIGHT";else->error(status)}
-        val args=arrayOf(op,attempt.toString(),prior,PLACES_SCOPE,scope)
+        val args=arrayOf(op,attempt.toString(),prior,ROUTES_SCOPE,GOOGLE_SCOPE)
         val filter="""op=? AND attempt=? AND status=? AND scope=CASE
-            WHEN method IN ($placesMethods) THEN ?
+            WHEN method IN ('ROUTE','MATRIX') THEN ?
             WHEN method IN ('FORECAST','GTFS','PHOTO_BYTES') THEN method
             ELSE ? END"""
         if(status=="IN_FLIGHT") {
             val now=clock.instant()
-            db.rawQuery("SELECT sku FROM calls WHERE $filter",args).use{rows->
-                while(rows.moveToNext()){
-                    val s=Sku.valueOf(rows.getString(0))
-                    if(s.places){
-                        if(!placesEnabled)throw UsageDenied(Block.CONFIGURATION)
-                    }else if(s.google && s.monthly!=null && policies[s]?.sufficient(s,now)!=true)throw UsageDenied(Block.CONFIGURATION)
-                }
-            }
             val start=UsagePeriod.at(now).day.atStartOfDay(UsagePeriod.pacific).toInstant()
             if(int("SELECT count(*) FROM calls WHERE $filter AND (at<? OR at>?)",*args,start.toEpochMilli().toString(),now.toEpochMilli().toString())!=0)
                 throw UsageDenied(Block.CLOCK)
@@ -210,11 +178,11 @@ class TravelMeter(file:File,private val config:String=BuildConfig.TRAVEL_LIMITS,
             val value=try{send()}catch(e:Throwable){transition(op,attempt,"UNKNOWN");throw e}
             transition(op,attempt,"SENT")
             return value
-        }finally{if(cost.sku.places)changes.update{it+1}}
+        }finally{if(cost.sku.estimate)changes.update{it+1}}
     }
     companion object {
-        private const val PLACES_SCOPE="unconfigured"
-        private val placesMethods=Sku.entries.filter{it.places}.map{it.method}.distinct().joinToString(","){"'$it'"}
+        private const val GOOGLE_SCOPE="unconfigured"
+        private const val ROUTES_SCOPE="routes"
         @Volatile private var instance:TravelMeter?=null
         fun get(context:Context)=instance?:synchronized(this){
             instance?:TravelMeter(File(context.noBackupFilesDir,"travel-usage.db")).also{it.recover();instance=it}

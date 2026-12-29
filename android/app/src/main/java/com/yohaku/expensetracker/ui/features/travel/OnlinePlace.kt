@@ -228,7 +228,7 @@ internal suspend fun saveImages(context:android.content.Context,vm:AppViewModel,
         }
         val online=BuildConfig.TRAVEL_PLACES.isNotBlank() || LocalPlaceSearch.current!=null
         if(!online)YText(placesUnavailable())
-        else PlacesWarnings(Sku.DETAILS_ENTERPRISE,Sku.DETAILS_REVIEWS,Sku.PHOTO)
+        else UsageWarnings(Sku.DETAILS_ENTERPRISE,Sku.DETAILS_REVIEWS,Sku.PHOTO)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             if(online){
                 YIcon("refresh",Modifier.size(17.dp))

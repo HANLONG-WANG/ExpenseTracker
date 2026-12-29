@@ -78,10 +78,14 @@ android {
             manifestPlaceholders["travelMapsKey"] = maps
             buildConfigField("boolean", "TRAVEL_MAPS", maps.isNotEmpty().toString())
             val places = setting("PLACES")
-            require(places.isEmpty() || places != setting("MAPS_KEY") && places != setting("ROUTES")) {
+            require(places.isEmpty() || places != setting("MAPS_KEY")) {
                 "PLACES requires a separate key for $name"
             }
-            for (channel in listOf("PLACES", "ROUTES", "LIMITS")) {
+            val routes = setting("ROUTES")
+            require(routes.isEmpty() || routes != setting("MAPS_KEY") && routes != places) {
+                "ROUTES requires a separate key for $name"
+            }
+            for (channel in listOf("PLACES", "ROUTES")) {
                 val value = setting(channel)
                 require(value.matches(Regex("[a-zA-Z0-9_.:;,=+/-]*"))) { "Invalid $channel for $name" }
                 buildConfigField("String", "TRAVEL_$channel", "\"$value\"")

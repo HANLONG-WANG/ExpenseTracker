@@ -156,7 +156,7 @@ import kotlinx.serialization.encodeToString
         }
         Box(Modifier.testTag("place-query")){YSearch(word("名称、地址、坐标或链接","名称・住所・座標・リンク"),f["q"],{f["q"]=it;suggestions=emptyList();results=null;token=if(it.isBlank())newKey()else token})}
         if(hasKey && q.isNotBlank() && pair==null && !q.startsWith("https://")) {
-            PlacesWarnings(Sku.COMPLETE,Sku.DETAILS_REVIEWS)
+            UsageWarnings(Sku.COMPLETE,Sku.DETAILS_REVIEWS)
             YLink(word("补全名称","候補を表示"),{
                 val source=centerRevision
                 request{
@@ -229,7 +229,7 @@ import kotlinx.serialization.encodeToString
             val searchSku=if(keyword.isBlank() && range!=null){
                 if(enterprise)Sku.NEARBY_ENTERPRISE else Sku.NEARBY_PRO
             }else if(enterprise)Sku.TEXT_ENTERPRISE else Sku.TEXT_PRO
-            PlacesWarnings(searchSku,Sku.DETAILS_ENTERPRISE,Sku.PHOTO)
+            UsageWarnings(searchSku,Sku.DETAILS_ENTERPRISE,Sku.PHOTO)
         }
         if(!hasKey)YText(placesUnavailable(),13)
         else if(!q.startsWith("https://"))YButton(if(busy)word("正在查询","検索中")else word("搜索 Google Maps","Google Maps で検索"),{
@@ -327,7 +327,7 @@ import kotlinx.serialization.encodeToString
             }
         }
         if(fields.mapUri.startsWith("https://"))YLink("Google Maps",{openWeb(context,vm,fields.mapUri)})
-        PlacesWarnings(Sku.DETAILS_REVIEWS,Sku.PHOTO)
+        UsageWarnings(Sku.DETAILS_REVIEWS,Sku.PHOTO)
         if(selected.extra.reviews.isEmpty())YLink(word("查看评价","クチコミを見る"),{pickRemote(selected.id,reviews=true)})
         PlacePhotos(selected.photos,images){images+=it}
         if(error!=null)YText(failure(error))
@@ -439,7 +439,11 @@ import kotlinx.serialization.encodeToString
     val i=before?.let{rows.indexOf(it)}?:rows.size
     val prev=rows.take(i).lastOrNull{!it.skipped && it.geographic}
     val next=rows.drop(i+if(replace)1 else 0).firstOrNull{!it.skipped && it.geographic}
-    val old=p.moves.find{it.active && it.from==prev?.id && it.to==next?.id}
+    val replaced=before?.takeIf{replace && !it.skipped && it.geographic}
+    fun ride(a:Stop?,b:Stop?)=p.moves.find{it.active && it.from==a?.id && it.to==b?.id}?.ride
+    val oldMinutes=if(replaced==null)ride(prev,next)else ride(prev,replaced)?.let{first->ride(replaced,next)?.plus(first)}
+    val api=LocalRouteService.current?:services()
+    val requests=rememberRouteRequests<WalkQuery,WalkMatrix>(t.bookId,t.tripUuid,api)
     val stay=f["stay"].toIntOrNull()
     val mins1=f["first"].toIntOrNull()
     val mins2=f["last"].toIntOrNull()
@@ -456,7 +460,7 @@ import kotlinx.serialization.encodeToString
         return plan.reconcile()
     }
     val proposed=build(node)
-    val delta=if(old?.ride!=null && mins1!=null && mins2!=null)mins1+mins2-old.ride!! else null
+    val delta=if(oldMinutes!=null && mins1!=null && mins2!=null)mins1+mins2-oldMinutes else null
     val calc=proposed.times(date)
     TravelPage(word("试排","仮配置")+" · "+fields.name,dismiss){
         Row(Modifier.horizontalScroll(rememberScrollState())){p.days.forEach{d->YRadioChip(label(d.date),date==d.date,{select(d.date)})}}
@@ -472,7 +476,7 @@ import kotlinx.serialization.encodeToString
         if(prev!=null)f.field("first",(place(prev.endpoint)?.fields?.name?:prev.title)+" → "+fields.name+word(" · 步行分钟"," · 徒歩（分）"),true)
         if(next!=null)f.field("last",fields.name+" → "+next.title+word(" · 步行分钟"," · 徒歩（分）"),true)
         if(prev!=null && next!=null){
-            WalkComparison(prev,local,found,next)
+            WalkComparison(prev,replaced,local,found,next,api,requests)
         }
         TripCard(Modifier.fillMaxWidth().testTag("insert-comparison")) {
             val original=p.times(date).rows
@@ -518,44 +522,54 @@ import kotlinx.serialization.encodeToString
         },Modifier.testTag("insert-apply"),primary=true,enabled=(f["estimate"].isBlank() || runCatching{QuoteCurrency.valueOf(p.base).parse(f["estimate"])}.isSuccess && f["estimate"].toBigDecimal().precision()<15) && listOf("stay","first","last").all{f[it].isBlank() || (f[it].toIntOrNull()?:-1)>=0})}
     }
 }
-@Composable private fun PlanUi.WalkComparison(prev:Stop,middle:PlaceItem?,found:FoundPlace?,next:Stop) {
-    val api=services()
-    val scope=rememberCoroutineScope()
+@Composable private fun PlanUi.WalkComparison(prev:Stop,replaced:Stop?,middle:PlaceItem?,found:FoundPlace?,next:Stop,
+    api:TravelServices,requests:RouteRequests<WalkQuery,WalkMatrix>) {
+    val original=place(replaced?.place)
     val from=place(prev.endpoint)
     val to=place(next.place)
     val exit=p.orders.flatMap{it.segments}.find{it.id==prev.segment}?.destinationRev
-    val sites by key(from,to,prev,next,middle,found,exit){produceState<List<RouteSite>>(emptyList()) {
+    val sites by key(from,to,prev,replaced,original,next,middle,found,exit){produceState<List<RouteSite>>(emptyList()) {
         val candidate=if(middle!=null)vm.travel.routeSite(middle,null)
             else if(found?.fields?.geo()==null)RouteSite(null,RouteProblem.MISSING_POINT)
             else found.googleEndpoint()?.let{RouteSite(it)}?:RouteSite(null,RouteProblem.RIGHTS)
-        value=listOf(vm.travel.routeSite(from,if(prev.exitPlace==null)prev.revision else exit),candidate,
+        value=listOfNotNull(vm.travel.routeSite(from,if(prev.exitPlace==null)prev.revision else exit),
+            replaced?.let{vm.travel.routeSite(original,it.revision)},candidate,
             vm.travel.routeSite(to,next.revision))
     }}
     if(sites.isEmpty())return
     val points=sites.mapNotNull{it.endpoint}
-    val departure=p.times(date).rows.find{it.stop==prev}?.finish
+    val planned=p.times(date).rows.find{it.stop.id==prev.id}?.finish
     val clock=vm.repository.clock
-    val issue=sites.firstNotNullOfOrNull{it.problem}?:departure?.let{time->
-        points.zipWithNext().firstNotNullOfOrNull{(a,b)->RouteQuery(a,b,RouteMode.WALK,time).googleProblem(clock.instant())}
+    YLink(travelText(R.string.travel_usage),{show("usage")},Modifier.testTag("walk-usage"))
+    val issue=sites.firstNotNullOfOrNull{it.problem}?:points.zipWithNext().firstNotNullOfOrNull{(a,b)->
+        RouteQuery(a,b,RouteMode.WALK,null).coverageProblem()
     }
-    if(issue!=null || departure==null){RouteNotice(issue,sites);return}
-    var answer by remember(points,departure){mutableStateOf<Map<Pair<Int,Int>,Long>?>(null)}
-    var error by remember(points,departure){mutableStateOf<Throwable?>(null)}
-    var busy by remember{mutableStateOf(false)}
-    if(BuildConfig.TRAVEL_ROUTES.isEmpty()){YText(blockedRoute(),modifier=Modifier.testTag("walk-disabled"));return}
-    YButton(word("比较步行 · 4 个矩阵元素","徒歩を比較 · 4 要素"),{
-        busy=true
-        scope.launch {
-            try{answer=withContext(Dispatchers.IO){api.compareWalk(points.take(2),points.takeLast(2),departure,clock.instant())}}
-            catch(e:Exception){error=e}finally{busy=false}
+    if(issue!=null){RouteNotice(issue,sites);return}
+    if(LocalRouteService.current==null && BuildConfig.TRAVEL_ROUTES.isEmpty()){
+        YText(blockedRoute(),modifier=Modifier.testTag("walk-disabled"));return
+    }
+    val departure=if(planned!=null && planned>=clock.instant())planned else {
+        val f=fields(prev.id,date,editing=false){this["walkAt"]=day.start?:t.startTime?:"08:30"}
+        f.dateTime("walkAt",word("步行出发","徒歩の出発"),date,day.zone)
+        runCatching{f.stamp("walkAt",date,day.zone)?.instant}.getOrNull()
+    }
+    if(departure==null){RouteNotice(null,sites);return}
+    if(departure<clock.instant()){RouteNotice(RouteProblem.PAST_DEPARTURE,sites);return}
+    val query=WalkQuery(points,departure)
+    val units=query.elements
+    UsageWarnings(Sku.MATRIX_BASE,nextUnits=if(requests.canRequest(query))units else 0)
+    requests.Query(query,word("比较步行 · $units 个矩阵元素","徒歩を比較 · $units 要素"),"walk-find",
+        fetch={api.compareWalk(query.origins,query.destinations,query.at,clock.instant())}){matrix->
+        val times=query.compare(matrix)
+        TripCard(Modifier.fillMaxWidth().testTag("walk-result")){
+            YText("Google Maps · "+word("步行测试版，可能缺少人行道","徒歩はベータ版。歩道の未収録あり"),13)
+            if(times!=null){
+                fun duration(legs:List<Long>)=if(legs.size==1)"${legs.single()} min" else legs.joinToString("+")+" = ${legs.sum()}\u00a0min"
+                FactRow(word("原程","変更前"),duration(times.original))
+                FactRow(word("经候选点","立ち寄り後"),duration(times.proposed))
+                FactRow(word("步行变化","徒歩の増減"),(if(times.delta>0)"+" else "")+"${times.delta} min")
+            }else YText(word("步行资料不足","徒歩の情報が不足しています"))
         }
-    },enabled=!busy)
-    if(error!=null)YText(failure(error))
-    answer?.let{r->
-        val a=r[0 to 0];val b=r[1 to 1];val direct=r[0 to 1]
-        YText("Google Maps · "+word("步行测试版，可能缺少人行道","徒歩はベータ版。歩道の未収録あり"),13)
-        if(a!=null && b!=null && direct!=null)YText("${direct/60} → ${a/60} + ${b/60} min · Δ ${(a+b-direct)/60} min")
-        else YText(word("步行资料不足","徒歩の情報が不足しています"))
     }
 }
 
