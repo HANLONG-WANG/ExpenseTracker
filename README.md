@@ -150,7 +150,7 @@ docs/               产品规格、实现规格、开发计划与文件协议
 | [旅行计划功能规格](docs/travel-plan.md) | 旅行活动、行程地图、预订与费用、外部资料云端办理及 `.yohaku-trip` 本机导入（[第五阶段实施中](docs/plans/travel-implementation-plan.md#progress)） |
 | [旅行计划技术可行性报告](docs/travel-feasibility.md) | 20 个模块的技术判断、日本交通数据来源、免费额度限制和待验证事项 |
 | [旅行架构与数据设计](docs/travel-architecture.md) | 第二阶段设计稿、[独立审查](docs/travel-architecture-review.md)及[逐项修订记录](docs/travel-architecture-revisions.md) |
-| [旅行交互设计稿](design/travel/index.html) | 三套主题、中日文、71 个页面，已通过[第三阶段交互设计验收](design/travel/README.md)，Android 还需按批验收 |
+| [旅行交互设计稿](design/travel/index.html) | 三套主题、中日文、71 个页面，已通过[第三阶段交互设计验收](design/travel/README.md)。Android [跨模块验收与外部条件](docs/plans/travel-batch-g.md) |
 | [旅行计划开发实施计划](docs/plans/travel-implementation-plan.md) | 已按[首审](docs/plans/travel-implementation-review.md)与[复审](docs/plans/travel-implementation-recheck.md)修订。7 批开发任务、17 条操作路径与 6 项架构补充验收，API 用量由手机统计。[开发与验收进度](docs/plans/travel-implementation-plan.md#progress) |
 | [docs/implementation-spec.md](docs/implementation-spec.md) | 实现规格（数据模型、统计口径、备份格式等） |
 | [docs/formats/README.md](docs/formats/README.md) | 流水、小票和云端办理的文件协议 |

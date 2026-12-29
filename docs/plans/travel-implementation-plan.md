@@ -29,7 +29,7 @@
 | D · T09–T11 | 本机实现已提交 `74240376` | Room 59 → 60。[开发交付和回修](travel-batch-d.md)及[第七次复审](travel-batch-d-recheck-7.md)。受限 Google 渠道未放行，见[外部待验](#d-external) |
 | E · T12–T14 | 本机实现已提交 `c7344355` | Room 60 → 61。[实现与回修](travel-batch-e.md)已通过[第三次复审](travel-batch-e-recheck-3.md)。[系统实测待补](#e-system) |
 | F · T15–T17 | 本机实现已提交 `70b2b920` | Room 61 → 62。[交付记录](travel-batch-f.md) · [首审](travel-batch-f-review.md) · [首次复审](travel-batch-f-recheck.md) · [第二次](travel-batch-f-recheck-2.md) · [第三次](travel-batch-f-recheck-3.md)。补充项 C1 和 G2 通过[跨批复审](travel-batch-g-prereview.md)，见[外部边界](#f-external) |
-| G · T18 | 补充修复已通过，待综合实测 | [17 条路径、6 个补充场景与升级回退记录](travel-batch-g.md)。[跨批复验](travel-batch-g-prereview-2.md)确认普通任务网页补件及核对界面问题已解决，T18 仍未完成 |
+| G · T18 | 本机测试与文档通过独立审查 | [17 条路径、6 个补充场景与升级回退记录](travel-batch-g.md)。[跨批复验](travel-batch-g-prereview-2.md)通过，G1、G2、C1 与 B1、B2 已提交 `cee09ef6`。[G 批审查通过](travel-batch-g-review.md)，T18 总项仍开放 |
 | 全局 | 未开始 | 全局独立审查、问题回修和综合验收 |
 
 **起点（2026-12-28）**　代码基线 `71777b2`，Room v55。前四阶段文档、交互稿及字体已在工作区，独立于第五阶段改动。初查 Android 工程未见 Google Maps 密钥配置或 `travel-v1` 接入。工作台目录为交接参考工程。结算、服务限制、真实部署与托管尚未实测，按[外部条件](#external)分别跟进。不使用真实账本作样本。
@@ -147,6 +147,12 @@
 **跨批复验（2026-12-29）**　[第五阶段跨批复验 · 多端补件与恢复后的上传确认](t3-thread://v2/f8e1e34d-ea4a-40a0-a3f6-364e527b447c/thread:delegated-task:command%3Amcp%3A6b808239-b0f2-41ae-8527-14bafcd9752e%3Adelegate-task%3A5c313063-542a-44f6-b0f7-ed2aa4e7f343)已接手。主代理核对 `/tmp/g1follow.NHBQKstX/` 中 4 项仪器回归、主尺寸及窄屏测试结果，抽查三主题中文和日文窄屏弹窗与 72 项交接摘要。普通任务手机首传、网页追加、手机补件三件共存，旅行任务仍严格核对整个授权清单。恢复后的弹窗列出账户、本人备注、附件及地名署名。月评缺件按原快照核验或补回同一文件，仅测试仓储读入合成文件，未操作外部文件提供方或真实工作台。
 
 **跨批补充验收（2026-12-29）**　[独立复验](travel-batch-g-prereview-2.md)准予提交。主代理核对 `/tmp/travel-gpre2.LcnsPv/out/` 的多端补件与旅行授权结果。文件分析、流水、记账办理均可在网页加件后连续补件，回应丢失不重传。旅行多出未获准文件不排队，未确认 Google 风险不发请求。复验记录为仪器 9 项、JVM 13 项通过。普通任务同名异内容会被拦截，须到网页处理。月评跨版本缺少原文件仍可能无法继续，补回入口列出所有未传文件。系统提供方、实际服务及异机恢复未验。G 原作者接续综合实测，不能将补充验收作为 T18 整体验收。
+
+**G 批综合实测接续（2026-12-29）**　补充提交 `cee09ef697eb170ebd16eb65360cc881d5fa8886` 后工作区干净。[第五阶段 G 批 · 跨模块验收、升级恢复与回退](t3-thread://v2/f8e1e34d-ea4a-40a0-a3f6-364e527b447c/thread:delegated-task:command%3Amcp%3A6b808239-b0f2-41ae-8527-14bafcd9752e%3Adelegate-task%3A704de955-3b33-4e98-a0a2-8e3d2a9782a7)已接手 Android、设备、Gradle 和参考工作台。沿用已核实的前批证据，在同一组旅行与合成账本上补连续使用、账务、授权撤销、恢复和回退等实测。交回后独立审查 G 批，通过并提交后另做全局独立审查和综合验收。
+
+**G 批首审（2026-12-29）**　[第五阶段 G 批独立审查 · 综合路径、升级恢复、账务与证据](t3-thread://v2/f8e1e34d-ea4a-40a0-a3f6-364e527b447c/thread:delegated-task:command%3Amcp%3A6b808239-b0f2-41ae-8527-14bafcd9752e%3Adelegate-task%3Aa2b8c2ed-9129-48fc-b032-76fed44398d9)已接手。主代理核对 `/tmp/travel-g.vNxonb6e/` 的分项 XML 与失败用例重跑、安装清单、v55→62 恢复、已付款阻止撤销与 D3 单日恢复记录。最终仪器 10/10，JVM 441 通过、1 个既有 CSV 样本跳过。抽看三主题无坐标酒店进退房及窄屏日文下架、午餐迟到 18 分钟。核对前后普通记账 SQL 样本均未读旅行分片或附件表，30 天 240 站样本的 PDF 为 39 页，照片共用同一素材。仍未证实真实外部条件、完整系统与真机操作。待独立判断本机验收是否充分。
+
+**G 批本机验收（2026-12-29）**　[独立审查](travel-batch-g-review.md)准予提交，无必修项。主代理复核 `/tmp/travel-grev.e1868954/` 同一账本升级、合付、退款、整库恢复和撤销的结果。实付 48,000、本人承担 53,000、全团 70,000 保持一致，永久清理后流水净额和往来保留。独立审查补测进程重启和草稿提交，12 次记账未读大表，24 张独立 1200 万像素照片生成 41 页成品。未验低内存真机。恢复文件错误提示及导入不带付款的说明列为非阻断建议。系统联动转入[全局验收](travel-batch-g-review.md#global)，与供应商条件分列。T18 不勾选。
 
 **B 批审查记录**　[首审](travel-batch-b-review.md) · [首次复审](travel-batch-b-recheck.md) · [第二次](travel-batch-b-recheck-2.md) · [第三次](travel-batch-b-recheck-3.md) · [第四次](travel-batch-b-recheck-4.md) · [第五次](travel-batch-b-recheck-5.md) · [第六次](travel-batch-b-recheck-6.md) · [第七次](travel-batch-b-recheck-7.md) · [第八次](travel-batch-b-recheck-8.md)
 

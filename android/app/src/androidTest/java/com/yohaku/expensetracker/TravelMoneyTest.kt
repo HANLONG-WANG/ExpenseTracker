@@ -84,6 +84,7 @@ class TravelMoneyTest {
         assertEquals(29000L,total().planned)
         r.saveRefund(b,RefundInput(deposit,yen(2000),account,yen(2000),yen(2000),"2027-03-03",true))
         assertEquals(81000L,total().spent);assertEquals(0L,total().due)
+        assertEquals(0L,snapshot().activityHeld(a))
         val other=r.saveActivity(b,"東京",today,"2027-02-11",null)
         suspend fun move(to:String){
             val s=snapshot()
@@ -109,7 +110,11 @@ class TravelMoneyTest {
         }
         pay(10000,listOf("ME",friend))
         assertEquals(listOf(48000L,33000L,58000L),listOf(total().spent,total("MINE").spent,total("GROUP").spent))
+        assertEquals(listOf(102000L,117000L,92000L),listOf(total().balance,total("MINE").balance,total("GROUP").balance))
+        val beforeSolo=snapshot()
         pay(12000,listOf(friend))
+        assertEquals(beforeSolo.postings,snapshot().postings)
+        assertEquals(70000L,total("GROUP").spent)
         assertEquals(listOf(102000L,117000L,80000L),listOf(total().balance,total("MINE").balance,total("GROUP").balance))
         assertEquals(15000L,snapshot().friendBalances(a).single().difference)
         assertEquals(48000L,snapshot().monthExpense("2027-02"))

@@ -258,4 +258,27 @@ class TravelPlanTest {
         assertEquals(days[1].date,next.restore(before,setOf(date),false).nodes.single{it.id==slot}.date)
         assertEquals(before.nodes.map{it.id},next.restore(before,setOf(date),true).nodes.map{it.id})
     }
+
+    @Test fun overnightConnectionsHaveOneFareAndOneDeparturePerService(){
+        val dates=days.map{it.date}
+        val bus=Segment(mode=Vehicle.NIGHT,from="A",to="B",depart=at("23:30"),arrive=at("06:00",dates[1]))
+        val air=Segment(mode=Vehicle.FLIGHT,from="B",to="C",depart=at("23:00",dates[2]),arrive=at("04:00",dates[3],"Asia/Bangkok"))
+        val inn=Order(title="B",type="STAY",state="BOOKED",place="old",revision="old-v1",stay=Stay(at("15:00",dates[1]),at("10:00",dates[2])))
+        var p=Itinerary(days).reserve(inn,0)
+        for((leg,amount) in listOf(bus to 2000L,air to 30000L)){
+            val order=Order(title=leg.to,type="TRANSPORT",state="BOOKED",segments=listOf(leg))
+            val ticket=Ticket(name=leg.to,type="PDF",order=order.id,segments=listOf(leg.id))
+            val cost=Cost(order.id,order.title,Quote(yen(amount)).allocate(listOf("me"),"me"),committed=true,dates=listOf(leg.depart.date))
+            p=p.reserve(order,0).price(cost,order.id).copy(tickets=p.tickets+ticket)
+        }
+        p=p.reserve(inn.copy(title="B2",place="new",revision="new-v1"),1)
+        assertEquals(listOf("new","new"),p.nodes.filter{it.order==inn.id&&!it.system}.map{it.place})
+        val events=p.events(Preparation(enabled=true),zone)
+        assertEquals(listOf(bus.depart.instant,air.depart.instant),events.filter{it.kind==AlertKind.RIDE}.map{it.start.instant})
+        assertEquals(1,events.count{it.kind==AlertKind.OUT})
+        assertEquals(2,p.tickets.size)
+        assertEquals(listOf(390,0,420,0),dates.map{p.times(it).ride})
+        assertEquals(listOf(2000L,0L,30000L,0L),dates.map{p.total(it).total})
+        assertEquals(32000L,p.total().total)
+    }
 }

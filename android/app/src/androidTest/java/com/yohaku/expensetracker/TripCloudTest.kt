@@ -35,6 +35,7 @@ class TripCloudTest {
         val calls=mutableListOf<String>()
         val files=mutableMapOf<String,ByteArray>()
         var stop=true
+        var loseSubmitResponse=false
         var supported=false
         var acks=0
         val profile=TravelProfile(1,listOf(1),listOf(1),listOf(1),listOf("ANSWER","PLAN","PACKAGE"),listOf("SOURCE","TRIP","GENERATED"),
@@ -65,6 +66,7 @@ class TripCloudTest {
                                 val raw=TravelSeal(remote.id,r.submissionId,r.expectedInputRevision,r.expectedFiles,"")
                                 val seal=raw.copy(inputSetHash=digest(JsonObject(encoded(raw).jsonObject-"inputSetHash")))
                                 remote=remote.copy(status="queued",travelSeal=seal)
+                                if(loseSubmitResponse)throw IOException("submit response lost")
                             }
                             encoded(remote)
                         }
@@ -140,6 +142,11 @@ class TripCloudTest {
             assertEquals(2,guide.after.plan.nodes.count{it.date.isBlank()})
             val short=propose(req,steps,dates.copy(excluded=setOf("inn")))
             assertTrue(short.after.prep.items.isEmpty()&&short.after.prep.rules.isEmpty())
+            val reduced=repo.applyImport(short)
+            val keptOnly=repo.state(b,reduced.activity)
+            assertTrue(keptOnly.plan.orders.isEmpty()&&keptOnly.prep.items.isEmpty()&&keptOnly.prep.rules.isEmpty())
+            repo.undoExchange(reduced)
+            assertNull(repo.details(b,reduced.activity))
             val restored=repo.applyImport(propose(req,steps,dates))
             val state=repo.state(b,restored.activity)
             assertEquals(3,state.plan.orders.single().stay!!.nights.size)
@@ -228,6 +235,34 @@ class TripCloudTest {
         }finally{db.close();dir.deleteRecursively()}
     }
 
+    private suspend fun resumeInterruptedUpload(cloud:CloudRepository,desk:Desk,local:String){
+        desk.stop=false
+        desk.loseSubmitResponse=true
+        assertTrue(runCatching{cloud.transferPending(local)}.exceptionOrNull() is IOException)
+        val sealed=desk.remote
+        assertEquals(6,sealed.files.size)
+        assertNotNull(sealed.travelSeal)
+        desk.loseSubmitResponse=false
+        cloud.transferPending(local)
+        assertEquals(sealed,desk.remote)
+        assertEquals(1,desk.calls.count{it=="submit"})
+    }
+
+    private suspend fun undoKeepingLocalChanges(repo:TravelRepository,b:String,a:String,other:Stop){
+        val active=repo.state(b,a)
+        repo.savePrep(active.trip,Preparation(listOf(CheckItem("傘",packed=1))))
+        val edited=repo.state(b,a)
+        val later=other.copy(time="13:15")
+        assertTrue(repo.applyPlan(repo.previewPlan(edited,edited.plan.insert(later))))
+        val beforeUndo=repo.state(b,a).trip.revision
+        repo.undoExchange(repo.exchanges(b).first().first())
+        val undone=repo.state(b,a)
+        assertTrue(undone.trip.revision>beforeUndo)
+        assertEquals("13:15",undone.plan.nodes.single{it.id==other.id}.time)
+        assertEquals("09:37",undone.plan.nodes.first().time)
+        assertTrue(undone.prep.items.single().done)
+    }
+
     @Test fun selectedPageSealResumeClaimApplyUndo()=runBlocking<Unit>{
         val dir=File(context.cacheDir,newKey()).apply{mkdirs()}
         val db=openYohakuDatabase(context,File(dir,"test.db").path)
@@ -268,9 +303,7 @@ class TripCloudTest {
             val local=cloud.prepareTravel(upload)
             assertTrue(runCatching{cloud.advance(local)}.isFailure)
             assertEquals(3,desk.remote.files.size)
-            desk.stop=false
-            cloud.transferPending(local)
-            assertEquals(6,desk.remote.files.size)
+            resumeInterruptedUpload(cloud,desk,local)
             val image=desk.files.getValue(desk.remote.files.single{it.mime=="image/png"}.id)
             val raster=BitmapFactory.decodeByteArray(image,0,image.size)
             assertEquals(2*raster.width,raster.height)
@@ -304,11 +337,7 @@ class TripCloudTest {
             assertTrue(runCatching{cloud.confirmTravel(received,review)}.isFailure)
             cloud.sendPendingAcks();cloud.sendPendingAcks()
             assertEquals(1,desk.acks)
-            val active=repo.state(b,a)
-            repo.savePrep(active.trip,Preparation(listOf(CheckItem("傘",packed=1))))
-            repo.undoExchange(repo.exchanges(b).first().first())
-            assertEquals("09:37",repo.state(b,a).plan.nodes.first().time)
-            assertTrue(repo.state(b,a).prep.items.single().done)
+            undoKeepingLocalChanges(repo,b,a,other)
             assertEquals("UNDONE",cloud.receiveTravel(cloud.claim(local)).state)
             val selected=stageIncoming(dir,newKey(),listOf(MediaSource("go.png","image/png"){image.inputStream()}))
             val proof=repo.adopt(selected,FileTarget(b,a,tripUuid=t.tripUuid,kind="TICKET")).single()

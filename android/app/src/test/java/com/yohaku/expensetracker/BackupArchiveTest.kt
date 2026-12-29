@@ -101,15 +101,28 @@ class BackupArchiveTest {
             layout.attachments.mkdirs();File(layout.attachments,"image").writeText("original")
             layout.preferences.writeText("old preferences")
             val stage=File(root,"stage");File(stage,"ready").mkdirs();File(stage,"ready/yohaku.db").writeText("new database")
+            // A full device can fail when creating the empty media directory after moving in the new database.
+            val full=layout.copy(attachments=object:File(layout.attachments.path){
+                override fun mkdirs():Boolean=throw java.io.IOException("ENOSPC")
+            })
+            val epoch=File(root,"travel-epoch").apply{writeText("old epoch")}
+            fun assertOriginals(){
+                assertEquals("old epoch",epoch.readText())
+                assertEquals("old database",layout.database.readText())
+                assertEquals("old wal",File(layout.database.path+"-wal").readText())
+                assertEquals("original",File(layout.attachments,"image").readText())
+                assertEquals("old preferences",layout.preferences.readText())
+                assertFalse(layout.journal.exists())
+                assertEquals("preview",preview.readText())
+                assertTrue(pending.exists()&&bound.exists())
+            }
+            val failure=assertThrows(java.io.IOException::class.java){RestoreFiles.replace(full,stage)}
+            assertEquals("ENOSPC",failure.message)
+            assertOriginals()
             // Missing prepared preferences fails after the database and attachments were replaced.
+            File(stage,"ready/yohaku.db").writeText("new database")
             try{RestoreFiles.replace(layout,stage);fail("Expected failure")}catch(_:IllegalStateException){}
-            assertEquals("old database",layout.database.readText())
-            assertEquals("old wal",File(layout.database.path+"-wal").readText())
-            assertEquals("original",File(layout.attachments,"image").readText())
-            assertEquals("old preferences",layout.preferences.readText())
-            assertFalse(layout.journal.exists())
-            assertEquals("preview",preview.readText())
-            assertTrue(pending.exists()&&bound.exists())
+            assertOriginals()
             // Simulate process death halfway through rollback: DB already moved back, prefs still old/.
             val old=File(layout.journal,"old").apply{mkdirs()}
             File(layout.journal,"state").writeText("installing")
