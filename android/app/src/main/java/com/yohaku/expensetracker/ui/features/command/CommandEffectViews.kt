@@ -173,8 +173,15 @@ private val projectedTypes=setOf("balance","bill","budget","budgetSetting","acti
         "balance"->listOf(CommandDelta("",amount(before,before?.get("ledgerMinor"))?:none,amount(after,after?.get("ledgerMinor"))?:unknown))
         "budgetSetting","activityBudget"->listOf(CommandDelta("",amount(before,before?.get("amountMinor"))?:unset,amount(after,after?.get("amountMinor"))?:unset))
         "monthlyPlan"->listOf(CommandDelta("",before?.get("text")?.jsonPrimitive?.content?:unset,after?.get("text")?.jsonPrimitive?.content?:unset))
-        "activityBalance"->listOfNotNull(moved(word("预留","確保"),amount(before,before?.get("reserveMinor"))?:none,amount(after,after?.get("reserveMinor"))?:none),
-            moved(word("预留后可用","確保後の残額"),amount(before,before?.get("availableMinor"))?:unset,amount(after,after?.get("availableMinor"))?:unset))
+        "activityBalance"->{
+            val counts=listOf("outsideExpenses","outsideFriendPayments","dailyExpenses","retainedTreats","trashedExpenses","trashedTreats").mapNotNull{field->
+                val from=before?.get(field)?.jsonPrimitive?.contentOrNull
+                val to=after?.get(field)?.jsonPrimitive?.contentOrNull
+                if(from==to)null else CommandDelta(fieldName(field),from,to)
+            }
+            counts+listOfNotNull(moved(word("预留","確保"),amount(before,before?.get("reserveMinor"))?:none,amount(after,after?.get("reserveMinor"))?:none),
+                moved(word("预留后可用","確保後の残額"),amount(before,before?.get("availableMinor"))?:unset,amount(after,after?.get("availableMinor"))?:unset))
+        }
         "budget"->{
             fun held(row:JsonObject?)=(row?.get("projection") as? JsonObject)?.get("reserveMinor")
             listOfNotNull(moved(word("剩余","残り"),amount(before,before?.get("remainingMinor"))?:unset,amount(after,after?.get("remainingMinor"))?:unset),
@@ -501,6 +508,12 @@ private val commandEnumFields=setOf(
         "__tail" to ("尾差承担人" to "端数の負担者"),
         "treatWeights" to ("分摊份额" to "分担割合"),
         "reserveAmount" to ("使用预留金额" to "使用する確保額"),
+        "outsideExpenses" to ("范围外消费（保留关联）" to "期間外の支出（関連を維持）"),
+        "outsideFriendPayments" to ("范围外朋友付款（保留关联）" to "期間外の友達の支払（関連を維持）"),
+        "dailyExpenses" to ("归入日常的消费" to "日常に移す支出"),
+        "retainedTreats" to ("保留的互请与分摊" to "残るごちそう・分担"),
+        "trashedExpenses" to ("留在回收站的消费" to "ごみ箱に残る支出"),
+        "trashedTreats" to ("已删除的互请与分摊" to "削除済みのごちそう・分担"),
         "estimateDirection" to ("估算方向" to "見積もりの方向"),
         "receiptFileIds" to ("小票图片" to "レシート画像"),
         "requestedMedia" to ("本机补充方式" to "端末での補完方法"),

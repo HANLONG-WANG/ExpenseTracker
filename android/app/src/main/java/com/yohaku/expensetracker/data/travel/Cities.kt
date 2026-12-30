@@ -23,3 +23,29 @@ object Cities {
         )
     }
 }
+
+internal fun String.countryKey() = when (val key = trim().uppercase()) {
+    "日本", "JAPAN", "JPN" -> "JP"
+    "泰国", "泰國", "タイ", "THAILAND", "THA", "ประเทศไทย" -> "TH"
+    else -> key
+}
+
+/** For search and map framing only. Do not substitute catalogue coordinates into a user record. */
+internal fun City.catalogMatch(catalog: List<City> = Cities.catalog(bookId)): City? {
+    val code = country.countryKey()
+    val term = name.trim()
+    return catalog.firstOrNull { base ->
+        base.country == code && (base.sourceCityKey == sourceCityKey && sourceCityKey != null ||
+            base.name.equals(term, true) || base.aliases.split(' ').any { it.equals(term, true) })
+    }
+}
+
+// Group only known aliases from the curated catalogue. Never rewrite a saved city's identity or coordinates.
+internal fun cityOptions(book: String, saved: List<City>): List<List<City>> {
+    val catalog = Cities.catalog(book)
+    return (saved + catalog).distinctBy { it.id }.groupBy { city ->
+        city.catalogMatch(catalog)?.id ?: city.id
+    }.values.map { variants ->
+        variants.sortedByDescending { it.latE7 != null }
+    }
+}

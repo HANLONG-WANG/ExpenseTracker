@@ -39,6 +39,23 @@ class ActivityPlanningReviewTest {
         assertEquals(listOf(1000L to 0L,0L to 1000L),review.months.map{it.first.reserveMinor to it.second.reserveMinor})
     }
 
+    @Test fun reschedulingCountsOnlyLivePurchasesAndIndependentFriendPayments() {
+        val purchase=EventEntity("b","food","EXPENSE",fixture.bank.id,"cat",600,"JPY",600,"2026-10-02","","")
+        val removed=purchase.copy(id="trash",deletedAt=1L)
+        val refund=purchase.copy(id="refund",kind="REFUND",amountMinor=100,baseMinor=100)
+        val events=listOf(purchase,removed,refund)
+        val split=TreatEntity("b","split",activity.id,purchase.id,null,600,"JPY",600,purchase.date,"","EQUAL","{}")
+        val snapshot=s.copy(events=events,eventActivities=events.map{EventActivityEntity("b",it.id,activity.id)},
+            treats=listOf(split,split.copy(id="linkedTrash",eventId=removed.id),
+                split.copy(id="friend",eventId=null,payerFriendId="friend")))
+        val edit=ActivityInput(activity.name,"2026-10-03",activity.endDate,null,id=activity.id)
+        val review=snapshot.prepareActivity(edit,activity.id)
+        assertEquals(ActivityRecordCounts(1,1,2,1,1,1),review.dateImpact)
+        assertEquals(events,review.after.events)
+        assertEquals(snapshot.eventActivities,review.after.eventActivities)
+        assertNull(snapshot.prepareActivity(edit.copy(start=activity.startDate),activity.id).dateImpact)
+    }
+
     @Test fun endingKeepsInPeriodTasksAndWithdrawsOutsideTasksWithoutRegeneratingThem() {
         val rule=RecurrenceEntity("b","stay","住宿",fixture.bank.id,"cat","JPY",1000,1000,false,"MONTHLY","2026-09-10",null,activityId=activity.id)
         val open=s.copy(recurrences=listOf(rule))

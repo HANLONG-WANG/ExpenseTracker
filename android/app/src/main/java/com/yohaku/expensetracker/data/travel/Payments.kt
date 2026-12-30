@@ -173,6 +173,30 @@ suspend fun TravelRepository.commitPayment(review:PaymentReview)=db.withTransact
     }
     savePayment(again)
 }
+/** Only reverse a just-confirmed detach. Never overwrite a later trip or ledger edit. */
+internal suspend fun TravelRepository.undoDetach(review:PaymentReview)=db.withTransaction {
+    val prior=requireNotNull(review.existing)
+    require(review.links.isEmpty() && prior.activeKey!=null)
+    val (b,a)=review.trip
+    val current=editableTrip(b,a)
+    val latest=ledger.snapshot(requireNotNull(ledger.dao.book(b))).first()
+    val expectedUses=review.before.reserveUses-review.released.toSet()
+    val conflict="付款已变化，请重新核对 / 支払いが変更されました"
+    require(current.tripUuid==review.trip.tripUuid && current.revision==review.trip.revision+1 &&
+        latest.reserveUses.toSet()==expectedUses.toSet() &&
+        latest.copy(reserveUses=review.before.reserveUses).reviewState()==review.before.reviewState()){conflict}
+    val money=db.moneyDao()
+    require(review.payment in money.tripPayments(b,a) && money.costLinks(b,a).none{it.paymentId==prior.id}){conflict}
+    money.save(prior)
+    val links=review.previous.links.filter{it.paymentId==prior.id}
+    links.forEach{money.save(it)}
+    val claims=links.filter{it.claimMinor>0}.map{it.portionId}.toSet()
+    money.checks(b,a).filter{it.portionId in claims}.forEach{money.remove(it)}
+    review.previous.decisions.filter{it.portionId in claims}.forEach{money.save(it)}
+    if(review.released.isNotEmpty())ledger.dao.putReserveUses(review.released)
+    touch(current)
+}
+
 internal suspend fun TravelRepository.savePayment(review:PaymentReview) {
     val dao=db.moneyDao()
     val row=review.payment

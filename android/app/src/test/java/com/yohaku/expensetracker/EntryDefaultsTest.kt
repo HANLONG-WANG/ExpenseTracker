@@ -63,10 +63,18 @@ class EntryDefaultsTest {
         // Statement, template and bulk-correction saves are not choices.
         assertEquals("cash",s.copy(defaultSaveTimes=mapOf("soap" to null)).withRememberedAccount(start.copy(categoryId="daily")).accountId)
     }
-    @Test fun paymentMemoryIsPerCardAndOnlyCarriesInstallmentPeriods() {
+    @Test fun installmentMemoryRequiresAnExplicitChoiceAndKeepsPresets() {
         val s=snapshot(listOf(event("payment","card","TRANSFER").copy(cardPaymentChoice="INSTALLMENT",cardPaymentPeriods=6)))
         val d=EntryDraft(accountId="card")
-        assertEquals("6",s.withRememberedCardPayment(d).cardPaymentPeriods)
+        val oneTime=s.copy(accounts=s.accounts.map{if(it.id=="card")it.copy(defaultCardPayment="SINGLE")else it})
+        val fresh=oneTime.newEntryDraft(EntryKind.EXPENSE,"2026-10-11",accountId="card")
+        assertEquals("SINGLE",fresh.cardPaymentChoice)
+        assertEquals("",fresh.cardPaymentPeriods)
+        assertEquals("CARD_INSTALLMENT_RULE_INCOMPLETE",s.installmentIssue("card",fresh.date,6))
+        val enabled=oneTime.copy(repeatInstallmentCards=setOf("card"))
+        assertEquals("6",enabled.withRememberedCardPayment(d).cardPaymentPeriods)
+        assertEquals("6",oneTime.withRememberedCardPayment(d.copy(fromTemplate=true)).cardPaymentPeriods)
+        assertEquals("SINGLE",oneTime.newTransferDraft(fresh.date,"card").cardPaymentChoice)
         val deferred=s.copy(events=listOf(s.events.single().copy(cardPaymentChoice="DEFERRED",cardPaymentMonth="2027-01",cardPaymentFeeMinor=50)))
         val next=deferred.withRememberedCardPayment(d)
         assertEquals("DEFERRED",next.cardPaymentChoice);assertEquals("",next.cardPaymentMonth);assertEquals("",next.cardPaymentFee);assertEquals("",next.cardPaymentPeriods)

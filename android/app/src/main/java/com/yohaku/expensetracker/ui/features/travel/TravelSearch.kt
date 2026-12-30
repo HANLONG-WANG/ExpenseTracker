@@ -217,12 +217,52 @@ import kotlinx.serialization.encodeToString
             }
             if(f.yes("timing"))f.field("target",word("目标时刻","予定時刻"),hint="HH:mm")
         }
+        @Composable fun LocalFilters(){
+            TravelSection(if(online==null)"01" else "02",word("本机地点","保存した場所"))
+            if(center==null || plan==null || f.yes("filters"))f.choice("group",word("筛选","絞り込み"),listOf("" to word("全部","すべて"),"fav" to word("收藏","保存済み"),"free" to word("未安排","未定"))+
+                tags.map{it.label}.distinct().map{it to it})
+            if(visible.isEmpty())YText(word("暂无匹配地点","該当する場所がありません"))
+        }
+        @Composable fun LocalMatches(page:List<PlaceItem>){
+            page.forEach{v->
+                val distance=center?.let{v.fields.geo()?.metersTo(it)?.roundToInt()}
+                val target=targetTime?.let{time->plan?.let{ui->
+                    val zone=evidence[v.place.currentRevisionId]?.zone?:cities.find{it.id==v.place.cityId}?.zoneId?:ui.day.zone
+                    LocalDate.parse(ui.date).atTime(time).atZone(ZoneId.of(zone)).toInstant()
+                }}
+                val timing=if(target==null)"" else when(isOpen(v,target)){
+                    true->word("常规时段内","通常営業時間内")
+                    false->word("可能未营业","営業時間外の可能性")
+                    null->word("营业待查","営業時間未確認")
+                }
+                val revision=v.place.currentRevisionId
+                val extra by produceState<PlaceExtra?>(null,revision){value=vm.travel.places.detail(b,revision)?.decode()}
+                val photo by produceState<Asset?>(null,revision){value=vm.travel.places.familyAssets(b,v.place.id).firstOrNull{
+                    (it.activityId==null || it.activityId==trip?.activityId) && it.mime.startsWith("image/")
+                }}
+                NearbyRow(vm,v.fields,extra,photo,listOfNotNull(distance?.let{word("直线 $it m","直線 $it m")},timing.opt()).joinToString(" · "),
+                    "near-"+v.place.id){saved=v}
+                ListingBadge(vm,b,v.place.id)
+            }
+        }
+        val leading=if(hasKey)3 else visible.size
+        if(online==null){
+            LocalFilters()
+            LocalMatches(visible.take(leading))
+        }
         val keyword=if((f.yes("open") || bounds!=null) && q.isBlank())typeLabel.orEmpty() else q
         if(bounds!=null)YText(word("当前视野 · 矩形范围","表示エリア · 矩形範囲"),13)
         else if(center!=null && hasKey)YText(if(keyword.isNotEmpty())word("文字搜索 · 矩形范围","テキスト検索 · 矩形範囲")else word("分类搜索 · 圆形范围","種類別検索 · 円形範囲"),13)
         if(hasKey){
-            f.toggle("ratings",word("含评分 · Enterprise","評価付き · Enterprise"))
-            f.toggle("hours",word("含营业时段 · Enterprise","営業時間付き · Enterprise"))
+            var options by rememberSaveable{mutableStateOf(false)}
+            val extras=listOfNotNull(if(f.yes("ratings"))word("评分","評価")else null,
+                if(f.yes("hours"))word("营业时段","営業時間")else null)
+            YDisclosure(word("Google Maps 选项","Google Maps オプション"),options,{options=!options},
+                summary=if(extras.isEmpty())"" else extras.joinToString(" · ")+" · Enterprise"){
+                f.toggle("ratings",word("含评分 · Enterprise","評価付き · Enterprise"))
+                f.toggle("hours",word("含营业时段 · Enterprise","営業時間付き · Enterprise"))
+                YLink(travelText(R.string.travel_usage),{usage=true})
+            }
         }
         if(hasKey){
             val enterprise=f.yes("ratings") || f.yes("hours")
@@ -250,7 +290,7 @@ import kotlinx.serialization.encodeToString
             }
         },Modifier.testTag("place-remote-search"),enabled=!busy && (center==null || range!=null) && (keyword.isNotBlank() || range!=null && bounds==null && !f.yes("open")))
         if(error!=null)YText(failure(error))
-        YLink(travelText(R.string.travel_usage),{usage=true})
+        if(!hasKey)YLink(travelText(R.string.travel_usage),{usage=true})
         if(online!=null){
             TravelSection("01","Google Maps")
             if(online.isEmpty())YText(word("无匹配结果","該当なし"))
@@ -276,29 +316,12 @@ import kotlinx.serialization.encodeToString
                 }
             }
         }
-        TravelSection(if(online==null)"01" else "02",word("本机地点","保存した場所"))
-        if(center==null || plan==null || f.yes("filters"))f.choice("group",word("筛选","絞り込み"),listOf("" to word("全部","すべて"),"fav" to word("收藏","保存済み"),"free" to word("未安排","未定"))+
-            tags.map{it.label}.distinct().map{it to it})
-        if(visible.isEmpty())YText(word("暂无匹配地点","該当する場所がありません"))
-        visible.forEach{v->
-            val distance=center?.let{v.fields.geo()?.metersTo(it)?.roundToInt()}
-            val target=targetTime?.let{time->plan?.let{ui->
-                val zone=evidence[v.place.currentRevisionId]?.zone?:cities.find{it.id==v.place.cityId}?.zoneId?:ui.day.zone
-                LocalDate.parse(ui.date).atTime(time).atZone(ZoneId.of(zone)).toInstant()
-            }}
-            val timing=if(target==null)"" else when(isOpen(v,target)){
-                true->word("常规时段内","通常営業時間内")
-                false->word("可能未营业","営業時間外の可能性")
-                null->word("营业待查","営業時間未確認")
-            }
-            val revision=v.place.currentRevisionId
-            val extra by produceState<PlaceExtra?>(null,revision){value=vm.travel.places.detail(b,revision)?.decode()}
-            val photo by produceState<Asset?>(null,revision){value=vm.travel.places.familyAssets(b,v.place.id).firstOrNull{
-                (it.activityId==null || it.activityId==trip?.activityId) && it.mime.startsWith("image/")
-            }}
-            NearbyRow(vm,v.fields,extra,photo,listOfNotNull(distance?.let{word("直线 $it m","直線 $it m")},timing.opt()).joinToString(" · "),
-                "near-"+v.place.id){saved=v}
-            ListingBadge(vm,b,v.place.id)
+        if(online!=null){
+            LocalFilters()
+            LocalMatches(visible)
+        }else if(visible.size>leading){
+            TravelSection("02",word("更多本机地点","その他の保存した場所"))
+            LocalMatches(visible.drop(leading))
         }
     }
     if(create)PlaceEditor(s,vm,trip,null,null,emptyList(),null,null,{create=false},{create=false})
@@ -397,18 +420,30 @@ import kotlinx.serialization.encodeToString
     var chooseCity by rememberSaveable{mutableStateOf(false)}
     val city=selectedCity?.let{Json.decodeFromString<City>(it)}?:suggestedCity()
     var mapSelection by rememberSaveable{mutableStateOf(point!=null && !map.manualPin)}
+    val selectedRegion=remember(selectedCity){city?.takeIf{selectedCity!=null}?.let{destinationRegion(listOf(it))}}
+    val pinView=remember{Viewport()}
     TravelPage(word("地图选点","地図上で指定"),close){
         GeoMap(q?.let{listOf(Pin("pin",f["name"],"＋",it))}.orEmpty(),emptyList(),Modifier.fillMaxWidth().height(220.dp),
-            onHold={mapSelection=true;f["lat"]=it.lat.toString();f["lon"]=it.lon.toString()})
+            view=pinView,region=selectedRegion,onHold={
+                mapSelection=true
+                f["lat"]=it.lat.toString()
+                f["lon"]=it.lon.toString()
+            })
         f.field("name",word("名称","名称"))
         f.field("lat",word("纬度","緯度"))
         f.field("lon",word("经度","経度"))
-        if(BuildConfig.TRAVEL_MAPS && mapSelection)YText(word("地图落针仅用于本次附近搜索","地図上のピンは今回の周辺検索にのみ使用できます"))
-        else {
+        if(BuildConfig.TRAVEL_MAPS && mapSelection){
+            YText(word("地图落针仅用于本次附近搜索","地図上のピンは今回の周辺検索にのみ使用できます"))
+            YLink(word("改用自有坐标","自分の座標を入力"),{
+                mapSelection=false
+                f["lat"]="";f["lon"]=""
+                pinView.go(null)
+            })
+        }else {
             YListRow(word("城市","都市"),Modifier.testTag("pin-city"),value=city?.displayName()?:word("选择城市","都市を選択"),
                 note=city?.subtitle().orEmpty(),onClick={chooseCity=true})
             if(chooseCity)CityPicker(vm,t.bookId,day.zone,emptyList(),{chooseCity=false}){c->
-                selectedCity=Json.encodeToString(c);chooseCity=false
+                selectedCity=Json.encodeToString(c);pinView.go(null);chooseCity=false
             }
             YButton(word("保存地点","保存"),{vm.execute(close){
                 vm.travel.savePlace(t.bookId,null,PlaceFields(f["name"],latE7=(q!!.lat*1e7).roundToInt(),lngE7=(q.lon*1e7).roundToInt()),

@@ -94,8 +94,8 @@ internal class Fields(initial:Map<String,String> = emptyMap()){
         if(active){
             if(calendar)FieldCalendar(YDateField(key+"D",word("当地日期","現地の日付"),day,true),
                 {_,value->this[key+"D"]=value},{calendar=false})
-            if(zoneOpen)ZonePicker(z){this[key+"Z"]=it;zoneOpen=false}
-            else YLink(z,{zoneOpen=true},arrow=true)
+            if(zoneOpen)ZonePicker(z,day){this[key+"Z"]=it;zoneOpen=false}
+            else YLink(travelZoneLabel(z,day),{zoneOpen=true},arrow=true)
             val offsets=runCatching{Stamp(day,this[key],z).offsets}.getOrNull()
             if(offsets?.size==2)choice(key+"O",word("时差","時差"),offsets.map{it.totalSeconds.toString() to it.toString()})
             if(offsets?.isEmpty()==true)ActivityFieldError(word("该时刻不存在","存在しない時刻です"))
@@ -160,13 +160,13 @@ internal fun Fields.money(key:String,code:String)=this[key].opt()?.let{QuoteCurr
     this["rate"]=q?.rate?.rate.orEmpty()
     this["rateDate"]=q?.rate?.date?:date
     this["category"]=c?.category.orEmpty()
-    this["payer"]=when(q?.mode){"SINGLE"->q.portions.first().payer.orEmpty();else->q?.mode?:"UNKNOWN"}
+    this["payer"]=q?.payerChoice?:"UNKNOWN"
     this["people"]=q?.portions?.flatMap{it.shares.keys}?.distinct()?.joinToString(",")?.ifEmpty{null}?:available.joinToString(","){it.id}
     if(q!=null && q.unit!=null){
         this["deposit"]=q.portions.filter{it.kind=="DEPOSIT"}.sumOf{it.minor?:0}.takeIf{it>0}?.let{q.unit.copy(minor=it).input()}.orEmpty()
         this["declared"]=q.declared.takeIf{it>0}?.let{q.unit.copy(minor=it).input()}.orEmpty()
         this["paidDate"]=q.portions.firstNotNullOfOrNull{it.paidDate}.orEmpty()
-        put("due",q.portions.firstNotNullOfOrNull{it.due})
+        if(q.portions.firstOrNull()?.kind!="INSTALLMENT")put("due",q.portions.firstNotNullOfOrNull{it.due})
         val beneficiaries=q.portions.flatMap{it.shares.entries}.groupBy{it.key}.mapValues{it.value.sumOf{share->share.value}}
         if(beneficiaries.isNotEmpty() && beneficiaries!=distribute(q.total!!.minor,beneficiaries.keys.toList())){
             this["assigned"]="1"
@@ -176,10 +176,12 @@ internal fun Fields.money(key:String,code:String)=this[key].opt()?.let{QuoteCurr
     }
 }
 private fun PlanUi.payers(f:Fields)=members.filter{it.active || it.id==f["payer"] || "pay"+it.id in f.values}
-@Composable internal fun PlanUi.PriceEditor(f:Fields,contract:Boolean=false){
+@Composable internal fun PlanUi.PriceEditor(f:Fields,contract:Boolean=false,installments:Boolean=false,fare:String?=null){
     var open by rememberSaveable{mutableStateOf(false)}
     f.choice("currency",word("原币","通貨"),QuoteCurrency.entries.map{it.name to it.name})
-    f.field("amount",word("预计金额","見積額")+" · "+f["currency"],true,word("待查","未確認"))
+    val amountLabel=word("预计金额","見積額")+" · "+f["currency"]
+    if(fare==null)f.field("amount",amountLabel,true,word("待查","未確認"))
+    else FactRow(amountLabel,fare.ifBlank{"—"})
     YTabs(listOf("TOTAL" to word("总额","合計"),"PERSON" to travelText(R.string.travel_per_person)),f["basis"],"quote"){f["basis"]=it}
     if(f["basis"]=="PERSON")f.field("count",word("人数","人数"),true)
     if(f["currency"]!=p.base){
@@ -192,17 +194,19 @@ private fun PlanUi.payers(f:Fields)=members.filter{it.active || it.id==f["payer"
         if(f["declared"].isNotBlank())f.field("paidDate",word("付款日","支払日"),hint="YYYY-MM-DD")
     }
     f.revealOnError("due"){open=true}
-    YDisclosure(word("付款人、分摊与分类","支払者・分担・カテゴリ"),open,{open=!open},toggleTag="quote-details"){
+    val payerOptions=listOf("UNKNOWN" to word("未定","未定"),"EACH" to travelText(R.string.travel_split_equal),
+        "CUSTOM" to word("分别指定","個別指定"))+payers(f).map{it.id to member(it.id)}
+    YDisclosure(word("付款人、分摊与分类","支払者・分担・カテゴリ"),open,{open=!open},
+        summary=payerOptions.find{it.first==f["payer"]}?.second.orEmpty(),toggleTag="quote-details"){
         f.choice("category",word("分类","カテゴリ"),listOf("" to word("未分类","未分類"))+
             s.categories.filter{it.kind=="EXPENSE" && it.active}.map{it.id to it.name})
-        f.choice("payer",travelText(R.string.travel_expected_payer),listOf("UNKNOWN" to word("未定","未定"),
-            "EACH" to travelText(R.string.travel_split_equal),"CUSTOM" to word("分别指定","個別指定"))+payers(f).map{it.id to member(it.id)})
+        f.choice("payer",travelText(R.string.travel_expected_payer),payerOptions)
         if(f["payer"]=="CUSTOM")payers(f).forEach{f.field("pay"+it.id,member(it.id),true)}
         YText(word("受益人","分担する人"))
         People(f)
         f.toggle("assigned",word("指定分摊金额","分担額を指定"))
         if(f.yes("assigned"))f.ids("people").forEach{f.field("share"+it,member(it),true)}
-        f.dateTime("due",travelText(R.string.travel_balance),date,day.zone,true)
+        if(!installments)f.paymentDeadline("due",travelText(R.string.travel_balance),date,day.zone)
     }
 }
 internal fun PlanUi.price(f:Fields,target:String,title:String,committed:Boolean=false,dates:List<String> = emptyList(),
@@ -222,6 +226,7 @@ internal fun PlanUi.price(f:Fields,target:String,title:String,committed:Boolean=
     val prior=p.costs.find{it.target==target}
     val original=prior?.quote
     val same=original!=null && original.copy(id=quote.id,createdAt=quote.createdAt,
+        mode=if(original.mode=="UNKNOWN" && original.payerChoice!="UNKNOWN")"SINGLE" else original.mode,
         portions=original.portions.mapIndexed{i,part->part.copy(id=quote.portions.getOrNull(i)?.id?:part.id)})==quote
-    return Cost(target,title,if(same)original!! else quote,category?.id,category?.name.orEmpty(),committed,related,dates)
+    return Cost(target,title,if(same)original else quote,category?.id,category?.name.orEmpty(),committed,related,dates)
 }

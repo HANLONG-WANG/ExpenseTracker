@@ -61,6 +61,14 @@ class ActivityParticipantTest {
         val s=rejoined(TreatEntity("b","t","trip",null,"a",300,"JPY",300,"2026-10-10","午饭","EQUAL","{}"),mapOf("ME" to 100L,"a" to 100L,"b" to 100L))
         assertEquals(listOf("t"),s.sharedTreats("trip","b").map{it.id})
         assertEquals(0L,s.friendBalances("trip").first{it.friend.id=="b"}.difference)
+        assertFalse(s.friendBalances("trip").first{it.friend.id=="b"}.hasHistory)
         assertEquals(-100L,s.friendBalances("trip").first{it.friend.id=="a"}.difference)
+        val dinner=EventEntity("b","dinner","EXPENSE","bank","food",200,"JPY",200,"2026-10-10","","")
+        val balanced=s.copy(events=listOf(dinner),treats=s.treats+s.treats.single().copy(
+            id="mine",eventId=dinner.id,payerFriendId=null,amountMinor=200,baseMinor=200),
+            allocations=s.allocations+s.allocations.filter{it.friendId!="b"}.map{it.copy(treatId="mine")})
+        val pair=balanced.friendBalances("trip").first{it.friend.id=="a"}
+        assertEquals(0L,pair.difference)
+        assertTrue(pair.hasHistory)
     }
 }

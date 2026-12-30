@@ -127,6 +127,12 @@ internal suspend fun TravelRepository.performAction(op:TravelOperation):ActionOu
             changeDates(t,d)
             line("日期 / 日程",activity.startDate+" – "+activity.endDate,d.startDate+" – "+d.endDate)
             line("固定预订与原付款日期不变 / 予約と支払日は変更なし",null,prior.plan.orders.size)
+            val original=s.activityRecordCounts(activity)
+            val updated=s.activityRecordCounts(activity.copy(startDate=d.startDate,endDate=d.endDate))
+            if(original.outsideExpenses>0||updated.outsideExpenses>0)
+                line("旅期外消费（保留关联） / 期間外の支出（関連を維持）",original.outsideExpenses,updated.outsideExpenses)
+            if(original.outsideFriendPayments>0||updated.outsideFriendPayments>0)
+                line("旅期外朋友付款（保留关联） / 期間外の友人の支払い（関連を維持）",original.outsideFriendPayments,updated.outsideFriendPayments)
         }
         "trip.settings"->{
             val d=commandJson.decodeFromJsonElement<AdjustTrip>(step.input)

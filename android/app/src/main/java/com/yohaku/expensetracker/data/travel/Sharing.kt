@@ -11,7 +11,7 @@ import java.time.ZoneId
 import kotlinx.serialization.encodeToString
 
 data class ShareInput(val payer:String,val people:List<String>,val total:Money,val base:Money?,val title:String,val date:String,
-    val mode:TreatSplitMode,val weights:Map<String,String>,val category:String?=null,val id:String?=null,val event:String?=null,val followShares:Boolean=false)
+    val mode:TreatSplitMode,val weights:Map<String,String>,val category:String?=null,val id:String?=null,val event:String?=null,val followShares:Boolean=false,val treatId:String?=null)
 data class ShareReview(val before:BookSnapshot,val trip:Trip,val input:ShareInput,val after:BookSnapshot,
     val payment:SharedPayment?,val treat:PreparedTreat?,val parts:List<OwnerPart>,
     val portionId:String?=null,val impacts:List<TravelImpact> = emptyList(),val projects:List<Pair<String,Boolean>> = emptyList())
@@ -23,6 +23,20 @@ private suspend fun TravelRepository.prepareSharing(t:Trip,input:ShareInput):Sha
     val roster=dao.members(b,a)
     val members=roster.associateBy{it.party()}
     val (payer,people,total,base,title,date,mode,weights,category,id,event)=input
+    // Travel payments made by a friend can be backed by the original activity treat.
+    // Keep that identity, including its existing refund and cost links, on edit.
+    input.treatId?.let{key->
+        require(id==null && event==null && !input.followShares && "ME" in people)
+        val original=s.liveTreats(a).single{it.id==key&&it.eventId==null}
+        val priorCategory=db.moneyDao().treatCategories(b,a).find{it.treatId==key}?.categoryId
+        require(category==null||category==priorCategory||s.categories.any{it.id==category&&it.kind=="EXPENSE"&&s.categoryEnabled(category)})
+        val request=OtherTreatInput(a,payer,total,requireNotNull(base){"请填写折合金额 / 換算額を入力してください"},
+            date,title,people-"ME",mode,weights,original.id)
+        val prepared=ledger.prepareTreat(b,a,null,request,request.friendIds,mode,weights)
+        val next=s.copy(treats=s.treats.filterNot{it.id==key}+prepared.treat,
+            allocations=s.allocations.filterNot{it.treatId==key}+prepared.allocations)
+        return@withTransaction ShareReview(s,t,input,next.replay(next.source(prepared.treat),ledger.clock.millis()),null,prepared,emptyList())
+    }
     val old=id?.let{key->s.sharedPayments.single{it.id==key&&it.activityId==a&&it.deletedAt==null}}
     val prior=old?.let{s.parts(it).map{v->v.party}+it.payer}.orEmpty()
     require(people.isNotEmpty()&&people.distinct()==people&&(people+payer).all{members[it]?.active==true||it in prior}){
@@ -100,9 +114,15 @@ private suspend fun TravelRepository.saveSharing(checked:ShareReview,portionId:S
         ledger.writeTreat(treat)
         ledger.persistRefunds(checked.before,checked.after)
         val event=treat.treat.eventId
-        if(event==null)review.input.category?.let{money.save(TreatCategory(b,uid(),a,treat.treat.id,it))}
+        if(event==null){
+            val previous=money.treatCategories(b,a).find{it.treatId==treat.treat.id}
+            val category=review.input.category
+            if(category!=null)money.save(TreatCategory(b,previous?.id?:uid(),a,treat.treat.id,category))
+            else previous?.let{money.remove(it)}
+        }
         if(portionId==null){
-            if(event==null||money.source(b,event).isEmpty())touch(review.trip)else ledger.recheckPayment(b,event)
+            val key=event?:treat.treat.id
+            if(money.source(b,key).isEmpty())touch(review.trip)else ledger.recheckPayment(b,key)
         }
     }else{
         val payment=requireNotNull(checked.payment)

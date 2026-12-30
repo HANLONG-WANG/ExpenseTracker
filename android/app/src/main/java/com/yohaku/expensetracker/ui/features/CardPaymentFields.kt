@@ -114,6 +114,18 @@ internal fun BookSnapshot.withCardPaymentChoice(d:EntryDraft,choice:String?):Ent
     val account=s.accounts.firstOrNull{it.id==accountId}?:return
     if(d.kind!=EntryKind.TRANSFER&&(d.date<=account.openingDate||d.historicalIncluded))HistoricalOpeningToggle(account.openingDate,d.historicalIncluded){onChange(d.copy(historicalIncluded=it))}
     if(d.historicalIncluded)return
+    if(d.cardPaymentChoice=="INSTALLMENT"){
+        val count=d.cardPaymentPeriods.toIntOrNull()
+        val issue=remember(s.accounts,s.cardRules,accountId,d.date,count){
+            count?.takeIf{it>0}?.let{s.installmentIssue(accountId,d.date,it)}
+        }
+        if(issue!=null&&issue!="CARD_RULE_STARTS_LATER"){
+            Column(Modifier.testTag("entry-installment-gap")) {
+                YText(cashIssue(issue),13,color=LocalYohaku.current.warm)
+                YLink(word("分期设置","分割払いの設定"),{onRules(accountId)},Modifier.testTag("entry-installment-rules"))
+            }
+        }
+    }
     val gap=s.entryDateGap(accountId,d.date,d.cardPaymentChoice)?:return
     val t=LocalYohaku.current
     Column(Modifier.testTag("entry-date-gap"),verticalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -124,6 +136,19 @@ internal fun BookSnapshot.withCardPaymentChoice(d:EntryDraft,choice:String?):Ent
         }
     }
 }
+@Composable internal fun ReviewedCardPayment(s:BookSnapshot,event:EventEntity) {
+    val account=s.accounts.firstOrNull{it.id==event.accountId}?:return
+    if(account.type!="CREDIT"||event.kind !in listOf("EXPENSE","TRANSFER"))return
+    val periods=event.cardPaymentPeriods
+    val payment=cardPaymentLabel(event.cardPaymentChoice)
+    val label=if(periods!=null)payment+word(" · $periods 期"," · $periods 回") else payment
+    RecordFacts(listOf(word("付款方式","支払方法") to label),audit=true)
+    if(event.cardPaymentChoice!="INSTALLMENT"||periods==null||event.historicalIncluded)return
+    val issue=remember(s.accounts,s.cardRules,event){s.installmentIssue(account.id,event.date,periods)}
+    YStatusTag(if(issue==null)word("分期规则已匹配","分割条件に一致")else cashIssue(issue),
+        Modifier.testTag("entry-review-installment"),warning=issue!=null)
+}
+
 @Composable internal fun CardPaymentFacts(e:EventEntity,rule:FinancialRuleEntity?=null,accountCurrency:String=e.currency) {
     if(e.cardPaymentChoice==null)return
     val chosen=cardPaymentLabel(e.cardPaymentChoice)

@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.dp
@@ -118,10 +119,11 @@ internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
 
 /** Open above the source page. No pop, navigation reset or commit of the parent's draft. */
 @Composable internal fun CloudStart(vm:AppViewModel,trip:Trip?,initial:FileTarget,tag:String,
-    seed:CloudSeed=CloudSeed(),asset:Asset?=null){
+    seed:CloudSeed=CloudSeed(),asset:Asset?=null,buttonEnabled:Boolean?=null){
     var active by remember{mutableStateOf(false)}
     var file by remember{mutableStateOf<Incoming?>(null)}
-    YLink(if(asset==null)travelText(R.string.travel_cloud)else word("用原件办理","原本を使って依頼"),{
+    val title=if(asset==null)travelText(R.string.travel_cloud)else word("用原件办理","原本を使って依頼")
+    fun start(){
         if(asset==null)active=true
         else vm.execute({active=true}){
             require(asset.origin=="MATERIAL"&&asset.bookId==initial.bookId)
@@ -129,13 +131,75 @@ internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
             file=Incoming(newKey(),listOfNotNull(blob?.let{IncomingFile(asset.originalName,asset.mime,
                 vm.repository.mediaFile(it),it.size,it.checksum)}),asset.text)
         }
-    },Modifier.testTag(tag))
+    }
+    if(buttonEnabled==null)YLink(title,::start,Modifier.testTag(tag))
+    else YButton(title,::start,Modifier.testTag(tag),enabled=buttonEnabled,compact=true)
     if(active){
         val selection=remember{seed}
         val start=remember{initial}
         val current=remember{trip}
         val close={active=false;file=null}
         TravelComposer(vm,start.bookId,current,start,file,seed=selection,back=close,done=close)
+    }
+}
+
+@Composable private fun goalLabel(goal:String,closed:Boolean=false)=when(goal){
+    "PLAN"->word("行程规划","旅程の計画")
+    "ORDER"->word("订单与票据","予約・チケット")
+    "PLACE"->word("地点收藏","場所の保存")
+    "ROUTE"->word("一段交通","経路")
+    "LIBRARY"->word("只存个人地点库","個人ライブラリのみに保存")
+    "trip.setEnabled"->if(closed)word("重开旅行","旅を再開")else travelActionLabel(goal)
+    else->travelActionLabel(goal)
+}
+
+@Composable private fun resultLabel(mode:String)=when(mode){
+    "ANSWER"->word("只读检查","確認のみ")
+    "PACKAGE"->word("修改旅行包","旅行ファイルの修正")
+    else->word("可编辑草案","編集可能な案")
+}
+
+@Composable private fun requestHint(goal:String,mode:String)=when(goal){
+    "PLAN"->when(mode){
+        "ANSWER"->word("要核对的时间或行程冲突","確認したい時間や予定の重複")
+        "PACKAGE"->word("要修改的日期和安排","変更する日付と予定")
+        else->word("目的地、日期和行程偏好","行き先・日程・希望する過ごし方")
+    }
+    "ORDER"->if(mode=="ANSWER")word("要核对的订单和票面信息","確認したい予約や券面の情報")
+        else word("要整理的预订、票券或凭证","整理したい予約・チケット・証明書")
+    "ROUTE"->if(mode=="ANSWER")word("要核对的班次或换乘","確認したい便や乗り換え")
+        else word("出发时间和交通偏好","出発時刻と希望の移動手段")
+    "LIBRARY","PLACE"->if(mode=="ANSWER")word("要核对的地点资料","確認したい場所の情報")
+        else if(goal=="LIBRARY")word("要入库的地点和分组","ライブラリに追加する場所とグループ")
+        else word("要收藏的地点和城市","保存したい場所と都市")
+    "trip.setEnabled"->word("要开启或暂停的旅行","再開または停止する旅")
+    "trip.reschedule"->word("新的出发和返程日期","変更後の出発日と帰着日")
+    "trip.settings"->word("预算口径、出发时间或交通偏好","予算の基準・出発時刻・移動手段")
+    "member.save"->word("新增同行人数","追加する同行者の人数")
+    "visit.set"->word("到访的站点和时间","訪れた場所と到着時刻")
+    "checkItem.complete"->word("已完成的事项或装包数量","完了した項目や荷造り済みの数量")
+    "version.save","alternative.save"->word("版本或备选方案名称","版または別プランの名前")
+    "version.restore","alternative.apply"->word("要采用的版本和日期","適用する版と日付")
+    "payment.link"->word("付款对应的费用和金额","支払いに対応する費用と金額")
+    "payment.unlink"->word("要解除关联的付款","関連付けを解除する支払い")
+    "refund.allocate"->word("退款金额和分配方式","返金額と配分方法")
+    "companion.save"->word("同行人自付的项目和金额","同行者が支払った項目と金額")
+    "fund.link"->word("预留资金对应的费用","確保した金額に対応する費用")
+    else->word("希望办理的具体内容","依頼する内容")
+}
+
+@Composable private fun GoalPicker(goal:String,options:List<Pair<String,String>>,change:(String)->Unit){
+    var open by rememberSaveable{mutableStateOf(false)}
+    YSelectTrigger(word("办理内容","依頼内容"),open,{open=!open}){
+        YText(options.first{it.first==goal}.second)
+    }
+    if(open){
+        val (individual,common)=options.partition{it.first in TravelRegistry.individual}
+        val choose:(String)->Unit={change(it);open=false}
+        common.forEach{(id,label)->YRadioRow(label,id==goal,{choose(id)})}
+        if(individual.isNotEmpty())Fold(word("单项办理","個別の操作"),open=goal in TravelRegistry.individual){
+            individual.forEach{(id,label)->YRadioRow(label,id==goal,{choose(id)})}
+        }
     }
 }
 
@@ -153,10 +217,21 @@ internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
     val trip by produceState<PlanState?>(null,target){if(target?.enabled==true)value=vm.travel.state(book,target.activityId)}
     val graph by produceState<BookSnapshot?>(null,book){value=vm.repository.snapshot(vm.repository.dao.book(book)!!).first()}
     val assets by remember(target){vm.travel.places.assets(book,target?.activityId)}.collectAsStateWithLifecycle(emptyList())
-    val initialGoal=if(target?.enabled==false)"trip.setEnabled" else if(target==null&&initial.kind=="PLACE")"LIBRARY" else when(initial.kind){"ROUTE"->"ROUTE";"TICKET","ORDER"->"ORDER";"PLACE"->"PLACE";else->"PLAN"}
+    val initialGoal=when{
+        target?.enabled==false->"trip.setEnabled"
+        initial.kind=="PLACE"->if(target==null)"LIBRARY" else "PLACE"
+        initial.kind=="ROUTE"&&target!=null->"ROUTE"
+        initial.kind in setOf("TICKET","ORDER")->"ORDER"
+        else->"PLAN"
+    }
     var goal by remember{mutableStateOf(initialGoal)}
-    var mode by remember{mutableStateOf(if(initial.kind=="PACKAGE")"PACKAGE" else "PLAN")}
-    val titleDefault=if(supplement!=null)word("补充资料","追加資料")else target?.let{graph?.activities?.find{it.id==target.activityId}?.name}?:word("旅行规划","旅の計画")
+    val initialMode=if(initial.kind=="PACKAGE"&&initialGoal=="PLAN"&&target!=null)"PACKAGE" else "PLAN"
+    var mode by remember{mutableStateOf(initialMode)}
+    val taskName=goalLabel(goal,target?.enabled==false)
+    val tripName=target?.let{graph?.activities?.find{it.id==target.activityId}?.name}
+    val purpose=if(mode=="PLAN")taskName else resultLabel(mode)+" · "+taskName
+    val titleDefault=if(supplement!=null)word("补充资料","追加資料") else
+        listOfNotNull(tripName,purpose).joinToString(" · ").takeIf{it.length<=150}?:purpose
     var title by remember{mutableStateOf("")}
     var request by remember{mutableStateOf("")}
     var pasted by remember{mutableStateOf(input?.text.orEmpty())}
@@ -207,9 +282,9 @@ internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
         }
     }
     val special=goal in TravelRegistry.individual
-    val goals=if(target?.enabled==false)listOf("trip.setEnabled" to word("重开旅行","旅を再開"))else listOf("PLAN" to word("行程规划","旅程の計画"),"ORDER" to word("订单与票据","予約・チケット"),
-        "PLACE" to word("地点收藏","場所の保存"))+if(target!=null)listOf("ROUTE" to word("一段交通","経路"))+
-            TravelRegistry.individual.map{it to travelActionLabel(it)} else listOf("LIBRARY" to word("只存个人地点库","個人ライブラリのみに保存"))
+    val goalIds=if(target?.enabled==false)listOf("trip.setEnabled") else
+        listOf("PLAN","ORDER","PLACE") + if(target!=null)listOf("ROUTE")+TravelRegistry.individual else listOf("LIBRARY")
+    val goals=goalIds.map{it to goalLabel(it,target?.enabled==false)}
     val selected=pages.filter{it.input.path to it.index !in skipped}
     val value=review
     if(value!=null){
@@ -222,18 +297,22 @@ internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
     val visible=used+places
     val caption=if(supplement==null)travelText(R.string.travel_cloud)else titleDefault
     TravelDraft(caption,title.isNotBlank()||request.isNotBlank()||pasted!=input?.text.orEmpty()||pages.any{it.input !in input?.files.orEmpty()}||
-        days!=initialDays||stops!=initialStops||orderIds!=initialOrders||goal!=initialGoal||
+        days!=initialDays||stops!=initialStops||orderIds!=initialOrders||goal!=initialGoal||mode!=initialMode||
         places!=seed.versions||scope!=TripScope()||events.isNotEmpty()||authorized.isNotEmpty(),busy,back){
         if(supplement==null){
-            TravelChoice(word("办理内容","依頼内容"),goal,goals){next->
+            if(goals.size==1)FactRow(word("办理内容","依頼内容"),taskName)
+            else GoalPicker(goal,goals){next->
                 if(next!=goal){
                     if(next=="ROUTE"||goal=="ROUTE"||next in TravelRegistry.individual){days=emptySet();stops=emptySet();from=null;to=null}
                     if(next=="ROUTE"||next in TravelRegistry.individual||target==null)places=emptySet()
-                    goal=next;mode="PLAN";orderIds=emptySet();authorized=emptySet();events=emptySet();scope=TripScope(fields=scope.fields.filterKeys{it in visible},risk=scope.risk&&visible.isNotEmpty())
+                    goal=next
+                    if(next in TravelRegistry.individual||mode=="PACKAGE")mode="PLAN"
+                    orderIds=emptySet();authorized=emptySet();events=emptySet()
+                    scope=TripScope(fields=scope.fields.filterKeys{it in visible},risk=scope.risk&&visible.isNotEmpty())
                 }
             }
-            if(!special)TravelChoice(word("回件","結果"),mode,listOf("PLAN" to word("可编辑草案","編集可能な案"),"ANSWER" to word("只读检查","確認のみ"))+
-                if(target==null||goal!="PLAN")emptyList()else listOf("PACKAGE" to word("修改旅行包","旅行ファイルの修正"))){next->
+            val modes=if(target!=null&&goal=="PLAN")listOf("PLAN","ANSWER","PACKAGE")else listOf("PLAN","ANSWER")
+            if(!special)TravelChoice(word("回件","結果"),mode,modes.map{it to resultLabel(it)}){next->
                     if(mode!=next){
                         mode=next
                         // Keep explicit exclusions across modes. Never carry a prior package's originals or notes.
@@ -241,7 +320,7 @@ internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
                     }
                 }
             YField(word("任务名称","依頼名"),title,{title=it},placeholder=titleDefault)
-            YField(word("要求","依頼内容"),request,{request=it},multiline=true,inputTag="travel-request",minLines=2,placeholder=word("想调整的安排","変更したい予定"))
+            YField(word("要求","依頼内容"),request,{request=it},multiline=true,inputTag="travel-request",minLines=2,placeholder=requestHint(goal,mode))
             if(plan!=null&&target!=null){
                 TravelSection("01",word("授权范围","許可する範囲"))
                 if(mode=="PACKAGE")YText(word("整包包含全程安排、预订、估价和清单。仅所选日期和未锁定站点可调整。","全日程・予約・見積もり・リストを送ります。変更できるのは選択した日と未固定の予定だけです。"))
@@ -273,11 +352,13 @@ internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
                     PrivateFields(selectedVersions,scope){scope=it}
                     AssetScope(assets,scope){scope=it}
                 }
-                if(special)ActionGrants(goal,trip!!,graph,events,authorized){authorized=it}
                 val records=graph?.activityExpenses(target.activityId).orEmpty()
-                if(records.isNotEmpty())Fold(word("仅供对照的流水","照合する明細"),events.size){
+                val editPayments=goal in setOf("payment.link","payment.unlink","refund.allocate")
+                if(records.isNotEmpty())key(editPayments){Fold(
+                    if(editPayments)word("选择付款流水","支払い明細を選択")else word("仅供对照的流水","照合する明細"),events.size,editPayments){
                     records.forEach{e->YToggle(e.date+" · "+TravelPrice(e.amountMinor,e.currency).display(),e.id in events,{events=events.toggle(e.id,it)})}
-                }
+                }}
+                if(special)ActionGrants(goal,trip!!,graph,events,authorized){authorized=it}
             }
             if(!special&&goal!="ROUTE"&&(target!=null||goal=="LIBRARY")){
                 val choices=locations.filter{it.id !in used||it.id in places}
@@ -292,7 +373,7 @@ internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
             val allowed=locations.filter{it.id in visible}
             key(allowed){PlaceScope(vm.travel,allowed,scope,Use.CLOUD){scope=it}}
         }
-        TravelSection("02",word("资料","資料"))
+        TravelSection(if(supplement==null&&plan!=null)"02" else "01",word("资料","資料"))
         if(!ready)YProgress()
         pages.forEachIndexed{i,page->
             val id=page.input.path to page.index
@@ -396,7 +477,11 @@ internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
     val visible=if(u.supplement==null)u.files else u.files.filter{it.meta.role=="SOURCE"}
     TravelPage(word("确认发送范围","送信範囲の確認"),back){
         YText(u.title,20,bold=true)
-        if(u.supplement==null)YText(u.request)
+        if(u.supplement==null){
+            FactRow(word("办理内容","依頼内容"),goalLabel(c.goal,c.trip?.enabled==false))
+            if(c.goal !in TravelRegistry.individual)FactRow(word("回件","結果"),resultLabel(c.mode))
+            YText(u.request)
+        }
         FactRow(word("发送到","送信先"),connection?.origin?:word("未连接工作台","未接続"))
         if(u.mentions.isNotEmpty()){
             TravelGroup{
@@ -531,9 +616,14 @@ internal fun Itinerary.cloudSeed(selected:Set<String>):CloudSeed{
     val rows=when(action){
         "checkItem.complete"->state.prep.items.map{it.id to it.title}
         "version.restore","alternative.apply"->state.versions.filter{(action=="alternative.apply")== (it.reason=="ALT")}.map{it.id to it.name.ifBlank{it.reason}}
-        "payment.link","payment.unlink","fund.link"->state.plan.costs.flatMap{cost->cost.quote.portions.map{it.id to cost.title+" · "+it.minor}}+
+        "payment.link","payment.unlink","fund.link"->state.plan.costs.flatMap{cost->cost.quote.portions.mapIndexed{index,part->
+            val amount=part.minor?.let{cost.quote.unit?.copy(minor=it)?.display()}
+            val phase=if(cost.quote.portions.size>1)"#${index+1}" else null
+            part.id to listOfNotNull(cost.title,phase,part.due?.date?:cost.dates.firstOrNull(),amount).joinToString(" · ")
+        }}+
             if(action=="fund.link")s?.reserves.orEmpty().filter{it.activityId==t.activityId&&it.active}.map{it.id to it.name}else emptyList()
-        "refund.allocate"->s?.refundRules.orEmpty().filter{it.originalEventId in events}.map{it.id to it.date+" · "+it.amountMinor}
+        "refund.allocate"->s?.refundRules.orEmpty().filter{it.originalEventId in events&&it.status=="CONFIRMED"}
+            .map{it.id to it.date+" · "+TravelPrice(it.amountMinor,it.currency).display()}
         else->emptyList()
     }
     if(rows.isNotEmpty())Fold(travelActionLabel(action),selection.size,true){

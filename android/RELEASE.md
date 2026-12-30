@@ -37,7 +37,7 @@ sha256sum ~/下载/yohaku-debug-1.4.0-code17.apk ~/下载/yohaku-release-1.3.1-c
 ./gradlew --max-workers=2 :app:assembleRelease
 ```
 
-无正式密钥仍可构建Debug；Release签名校验会失败，不会把未签名包当作正式交付。默认版本1.4.0/code17；后续版本可传`-PyohakuVersionCode=<递增整数> -PyohakuVersionName=<版本>`。0.5.0 APK 证书指纹、哈希及该版本安装/升级结论见[阶段E验收](../docs/phase-e-acceptance.md)。
+无正式密钥仍可构建Debug；Release签名校验会失败，不会把未签名包当作正式交付。工作区默认版本1.5.0/code21（开发验证，历史交付包见上文）；后续版本可传`-PyohakuVersionCode=<递增整数> -PyohakuVersionName=<版本>`。0.5.0 APK 证书指纹、哈希及该版本安装/升级结论见[阶段E验收](../docs/phase-e-acceptance.md)。
 
 ## Google 地图构建配置
 

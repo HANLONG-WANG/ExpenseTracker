@@ -135,9 +135,9 @@ suspend fun TravelRepository.editFavorite(f:Favorite,preference:Preference?,tags
     touch(t)
 }
 
-suspend fun TravelRepository.visit(place:Place,a:String,revision:PlaceRevision,date:String,note:String,city:City?=null,confirmOutside:Boolean=false)=db.withTransaction {
+suspend fun TravelRepository.visit(place:Place,a:String?,revision:PlaceRevision,date:String,note:String,city:City?=null,confirmOutside:Boolean=false)=db.withTransaction {
     val b=place.bookId
-    val t=editableTrip(b,a)
+    val t=a?.let{editableTrip(b,it)}
     require(revision.placeId==place.id && revision.bookId==b && places.get(b,place.id)==place)
     val selected=city?:place.cityId?.let{dao.city(b,it)}
     if(selected!=null){
@@ -145,16 +145,17 @@ suspend fun TravelRepository.visit(place:Place,a:String,revision:PlaceRevision,d
         val existing=dao.city(b,selected.id)
         if(existing==null)saveCity(selected) else require(existing==selected)
     }
-    val zone=selected?.zoneId?:t.defaultZone
-    require(date in t.reviewedStart..t.reviewedEnd || confirmOutside){"请核对旅期外的到访 / 旅の期間外の訪問を確認してください"}
+    val zone=selected?.zoneId?:t?.defaultZone?:ZoneId.systemDefault().id
+    require(t==null || date in t.reviewedStart..t.reviewedEnd || confirmOutside){"请核对旅期外的到访 / 旅の期間外の訪問を確認してください"}
     require(LocalDate.parse(date)<=LocalDate.now(ledger.clock.withZone(ZoneId.of(zone)))){"不能提前确认到访 / 未来の訪問は記録できません"}
     places.visit(Visit(b,a,placeId=place.id,revisionId=revision.id,cityId=selected?.id,date=date,zoneId=zone,
         note=note,confirmedAt=ledger.clock.millis()))
-    touch(if(ledger.clock.millis()>=t.departureAt!!)t.withEvidence() else t)
+    if(t!=null)touch(if(ledger.clock.millis()>=t.departureAt!!)t.withEvidence() else t)
 }
 suspend fun TravelRepository.undoVisit(v:Visit)=db.withTransaction {
-    val t=editableTrip(v.bookId,v.activityId)
     require(v in places.visits(v.bookId,v.placeId).first())
+    if(v.activityId==null)return@withTransaction places.remove(v)
+    val t=editableTrip(v.bookId,v.activityId)
     val p=readWork(t)
     val facts=p.facts.filterNot{(it.visit?:it.node)==v.id}
     if(facts!=p.facts)store(t,p.copy(facts=facts))

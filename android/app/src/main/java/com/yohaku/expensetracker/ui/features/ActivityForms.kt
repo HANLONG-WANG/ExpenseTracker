@@ -46,10 +46,10 @@ internal fun validActivityAmount(text:String,currency:Currency)=runCatching{Mone
 private fun Money.text()=decimal.toPlainString()
 /** "A → B", or just the figure when nothing changes. */
 private fun shift(before:String,after:String)=if(before==after)after else "$before → $after"
-@Composable internal fun ActivityConfirmation(label:String,tag:String,busy:Boolean,onCancel:()->Unit,onConfirm:()->Unit) {
+@Composable internal fun ActivityConfirmation(label:String,tag:String,busy:Boolean,onCancel:()->Unit,danger:Boolean=true,onConfirm:()->Unit) {
     YActionRow {
         YButton(word("取消","キャンセル"),onCancel,enabled=!busy)
-        YButton(label,onConfirm,Modifier.testTag(tag),primary=true,enabled=!busy,danger=true)
+        YButton(label,onConfirm,Modifier.testTag(tag),primary=true,enabled=!busy,danger=danger)
     }
 }
 
@@ -96,7 +96,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
         if(categoryOnly&&old!=null)return ActivityInput(old.name,old.startDate,old.endDate,old.budgetMinor?.let{Money(currency,it)},limits,old.excludeMonthly,old.ended,old.id)
         return ActivityInput(name,start,end,amount.takeIf{it.isNotBlank()}?.let{Money.parse(it,currency)},limits,excluded,old?.ended==true,old?.id,if(travel)settings else null,shiftDays)
     }
-    val changed=draftChanged(listOf(name,start,end,amount,excluded.toString(),travel.toString(),settings.toString()),categoryValues)
+    val changed=draftChanged(listOf(name,start,end,amount,excluded.toString(),settings.toString()),categoryValues)
     var confirmation by remember{mutableStateOf<ActivityReview?>(null)}
     val scroll=rememberScrollState()
     fun save(approved:ActivityReview?=null) {
@@ -107,8 +107,8 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
         }) {
             val value=input()
             val committed=review.save({vm.repository.previewActivity(s.book.id,value)},{it.snapshot}){actual->
-                // A newly arrived bill must also go through the withdrawal confirmation.
-                if(actual.withdrawn!=approved?.withdrawn.orEmpty() || approved!=null&&approved.trip!=actual.trip)false
+                // Recheck the payment and withdrawal counts shown before committing a date change.
+                if(actual.dateImpact!=approved?.dateImpact || actual.withdrawn!=approved?.withdrawn.orEmpty() || approved!=null&&approved.trip!=actual.trip)false
                 else vm.repository.commitActivity(actual).also{if(it)saved=actual.activity.id}
             }
             if(committed&&value.ended)vm.reminders?.rebuildSafely(false)
@@ -116,22 +116,42 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     }
     confirmation?.let{value->
         val cancel={if(!busy)confirmation=null}
-        YSheet(word("更改活动日期","シーンの期間を変更"),cancel,danger=true) {
+        val withdrawing=value.withdrawn.isNotEmpty()
+        YSheet(word("更改活动日期","シーンの期間を変更"),cancel,danger=withdrawing) {
+            val original=requireNotNull(old)
+            fun range(from:String,to:String)=when {
+                from==to->from
+                from.take(4)==to.take(4)->"$from – ${to.drop(5)}"
+                else->"$from – $to"
+            }
+            RecordFacts(listOf(
+                word("原日期","変更前") to range(original.startDate,original.endDate),
+                word("新日期","変更後") to range(start,end)
+            ),audit=true)
+            value.dateImpact?.let{impact->
+                val lines=listOfNotNull(
+                    impact.outsideExpenses.takeIf{it>0}?.let{word("$it 笔消费在新日期范围外","支出 $it 件が新しい期間外です")},
+                    impact.outsideFriendPayments.takeIf{it>0}?.let{word("$it 笔朋友付款在新日期范围外","友達の支払 $it 件が新しい期間外です")}
+                )
+                Column(Modifier.testTag("activity-outside-payments"),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    lines.forEach{YText(it,LocalYohaku.current.type.body,color=LocalYohaku.current.warm)}
+                    YText(word("保留原付款日期及活动关联","支払日とシーンの関連付けは変わりません"),LocalYohaku.current.type.label)
+                }
+            }
             if(value.withdrawn.isNotEmpty())ConsequenceList(listOf(withdrawalLabel(value.withdrawn.size)))
             if(value.trip!=null) {
-                YText("${old!!.startDate} – ${old.endDate} →")
-                YText("$start – $end")
                 if(value.trip.enabled)YToggle(word("按天平移自由安排","自由な予定を日数に合わせて移動"),shiftDays,{shiftDays=it})
                 if(value.trip.enabled)ScheduleImpact(vm,value.trip,start,end,shiftDays)
                 if(value.trip.departed)YText(word("已有出发记录，保留原出发版","出発記録があるため元の出発版を保持します"))
-                else if(start!=old.startDate)YText(word("新出发日在未来时重新封存，旧版保留","新しい出発日が未来なら再保存し、旧版も保持します"))
+                else if(start!=original.startDate)YText(word("新出发日在未来时重新封存，旧版保留","新しい出発日が未来なら再保存し、旧版も保持します"))
                 if(shiftDays)YText(word("固定安排、已到访、订单及原付款不移动","固定予定・訪問・予約・支払いは移動しません"))
                 else YText(if(value.trip.enabled)word("保留原日期，范围外的日期暂存。已付订金和退款日期不变。","元の日付を保持し、期間外の日は保留します。前払金と返金の日付は変わりません。")
                     else word("旅行已关闭，重开时再核对日期。","旅行プランはオフです。再開時に日程を確認します。"))
             }
             ActivityWithdrawals(value)
             ActivityBudgetChanges(value)
-            ActivityConfirmation(if(value.withdrawn.isEmpty())word("确认改期","日程を変更")else word("撤下并保存","取り下げて保存"),"activity-confirm-withdraw",busy,cancel){save(value)}
+            ActivityConfirmation(if(withdrawing)word("撤下并保存","取り下げて保存")else word("确认改期","日程を変更"),
+                "activity-confirm-withdraw",busy,cancel,danger=withdrawing){save(value)}
         }
         return
     }
@@ -159,6 +179,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
             YDateFields(listOf(YDateField("start",word("开始日期","開始日"),start,upcoming=true),YDateField("end",word("结束日期","終了日"),end,upcoming=true)),dateOwner,{dateOwner=it},{id,value->
                 if(id=="start"){start=value;if(end<value)end=value} else {end=value;if(start>value)start=value}
             })
+            if(travel)TripFields(s,vm,settings,starting=start){settings=it}
             if(travel&&old==null){
                 var planning by rememberSaveable{mutableStateOf(false)}
                 YLink(word("云端规划","クラウドで計画"),{planning=true})
@@ -168,7 +189,6 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
                 YLink(word("从以前的旅行复制","以前の旅をコピー"),{copying=true})
                 if(copying)CopyTrip(vm,s,null,onCreated=onDismiss){copying=false}
             }
-            if(travel)TripFields(s,vm,settings){settings=it}
             Column(targets.at("total")) {
                 YField(word("总预算","総予算")+" · "+currency.name,amount,{amount=it},numeric=true,placeholder=word("不设预算","予算を設定しない"),inputTag="activity-budget")
                 if(submitted&&badTotal)ActivityFieldError(word("请输入有效预算","有効な予算を入力してください"))
@@ -197,7 +217,7 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
                         badName->reveal("name")
                         badTotal->reveal("total")
                         badCategory!=null->{pickerRows=null;focusCategory=badCategory}
-                        preview!=null&&(preview.withdrawn.isNotEmpty()||trip!=null&&old!=null&&(old.startDate!=start||old.endDate!=end))->confirmation=preview.copy(trip=trip)
+                        preview!=null&&(preview.dateImpact!=null||preview.withdrawn.isNotEmpty()||trip!=null&&old!=null&&(old.startDate!=start||old.endDate!=end))->confirmation=preview.copy(trip=trip)
                         else->save()
                     }
                 },Modifier.fillMaxWidth().testTag("activity-save"),primary=valid,enabled=!busy)
@@ -511,24 +531,38 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
             }
         }
     }
-    YText(word("怎么分","分け方"),t.type.label,color=t.muted)
-    YSegments(TreatSplitMode.entries.map{it to when(it){TreatSplitMode.EQUAL->word("均分","均等");TreatSplitMode.AMOUNTS->word("金额","金額");TreatSplitMode.PERCENT->word("比例","割合")}},mode,onMode,tag="split-mode")
+    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),itemVerticalAlignment=Alignment.CenterVertically) {
+        YText(word("怎么分","分け方"),t.type.label,color=t.muted)
+        YSegments(TreatSplitMode.entries.map{it to when(it){TreatSplitMode.EQUAL->word("均分","均等");TreatSplitMode.AMOUNTS->word("金额","金額");TreatSplitMode.PERCENT->word("比例","割合")}},mode,onMode,tag="split-mode")
+    }
     val people=listOf("ME" to word("你","あなた"))+friends.filter{it.id in selected}.map{it.id to it.name}
     val shares=if(people.size>1)total?.let{sum->runCatching{s.treatShares(treatId,sum,people.map{it.first},mode,weights)}.getOrNull()} else null
-    if(mode!=TreatSplitMode.EQUAL)people.forEachIndexed{index,(id,name)->key(id) {
-        val field=remember{BringIntoViewRequester()}
-        val imeBottom=WindowInsets.ime.getBottom(LocalDensity.current)
-        var focused by remember{mutableStateOf(false)}
-        // Bring the full field (including the underline and any error) above the dock, not just the caret.
-        LaunchedEffect(focused,imeBottom,errors[id]) {
-            if(focused){withFrameNanos{};field.bringIntoView()}
+    if(mode!=TreatSplitMode.EQUAL) {
+        val unit=if(mode==TreatSplitMode.PERCENT)"%" else currency.name
+        Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            people.forEachIndexed{index,(id,name)->key(id) {
+                val field=remember{BringIntoViewRequester()}
+                val imeBottom=WindowInsets.ime.getBottom(LocalDensity.current)
+                var focused by remember{mutableStateOf(false)}
+                // Include the person's name and validation message when the keyboard opens.
+                LaunchedEffect(focused,imeBottom,errors[id]) {
+                    if(focused){withFrameNanos{};field.bringIntoView()}
+                }
+                Column(Modifier.fillMaxWidth().then(targets?.at("share:$id")?:Modifier).bringIntoViewRequester(field)) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            YText(name,t.type.body,lineHeightMultiplier=1.4f)
+                            if(mode==TreatSplitMode.PERCENT&&shares!=null)
+                                YText(Money(currency,shares[index]).display(),t.type.label,number=true,color=t.accent)
+                        }
+                        YField("$name · $unit",weights[id].orEmpty(),{onWeights(weights+(id to it))},
+                            Modifier.weight(1.25f).onFocusChanged{focused=it.hasFocus},numeric=true,labelHidden=true)
+                        YText(unit,t.type.label,color=t.muted)
+                    }
+                    errors[id]?.let{ActivityFieldError(it)}
+                }
+            }}
         }
-        Column(Modifier.fillMaxWidth().then(targets?.at("share:$id")?:Modifier).bringIntoViewRequester(field).padding(bottom=5.dp)) {
-            YField(name+if(mode==TreatSplitMode.PERCENT)" · %" else " · "+currency.name,weights[id].orEmpty(),{onWeights(weights+(id to it))},
-                Modifier.onFocusChanged{focused=it.hasFocus},numeric=true,labelAccessory=if(mode==TreatSplitMode.PERCENT)shares?.let{{YText(Money(currency,it[index]).display(),t.type.label,number=true,color=t.accent)}} else null)
-            errors[id]?.let{ActivityFieldError(it)}
-        }
-    }
     }else if(shares!=null)RecordFacts(people.mapIndexed{index,(_,name)->name to Money(currency,shares[index]).display()},audit=true)
     if(payer==null&&mode==TreatSplitMode.AMOUNTS&&total!=null) {
         val entered=people.sumOf{(id,_)->runCatching{Money.parse(weights[id].orEmpty(),currency).minor}.getOrDefault(0L)}
@@ -616,10 +650,23 @@ private fun shift(before:String,after:String)=if(before==after)after else "$befo
     val balanced=rest==null||rest.signum()==0
     ActivityDraftSheet(word("朋友付的","友達の支払"),changed,busy,onDismiss,scroll,info=word("只记你和朋友之间谁替谁付了多少，不算你的消费，也不动你的账户。","友達との間で誰がいくら負担したかだけを記録し、あなたの支出にも口座にも影響しません。")) {
         Column(targets.at("total")) {
-            YField(word("多少钱","金額")+" · "+currency.name,amount,{amount=it},numeric=true,inputTag="treat-amount")
+            val unitLabel=word("币种","通貨")
+            var expanded by remember{mutableStateOf(false)}
+            val menu=remember{BringIntoViewRequester()}
+            LaunchedEffect(expanded){if(expanded){withFrameNanos{};menu.bringIntoView()}}
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+                YField(word("多少钱","金額")+" · "+currency.name,amount,{amount=it;expanded=false},Modifier.weight(1f),
+                    displayLabel=word("金额","金額"),numeric=true,inputTag="treat-amount")
+                Column(Modifier.width(if(LocalDensity.current.fontScale>1.15f)119.dp else 103.dp).testTag("select-field-$unitLabel")) {
+                    YSelectTrigger(unitLabel,expanded,{expanded=!expanded}){
+                        YText(currencyName,if(t.id=="journal")15 else 13,Modifier.weight(1f),lineHeightMultiplier=1.4f)
+                    }
+                }
+            }
             if(submitted&&total==null)ActivityFieldError(word("请输入大于零的有效金额","0より大きい有効な金額を入力してください"))
+            if(expanded)ThemedSelectMenu(unitLabel,currencyName,Currency.supported.map{it.name to it.name},
+                {currencyName=it;expanded=false},Modifier.bringIntoViewRequester(menu),columns=2)
         }
-        YSelect(word("币种","通貨"),currencyName,Currency.supported.map{it.name to it.name},{currencyName=it},columns=2)
         TreatSplitFields(s,activity.id,currency,selected,split,weights,{ids,values->selected=ids;weights=values},switchMode,{weights=it},total,treatId,payer,{payer=it},targets,if(submitted)errors else emptyMap()){adding=true}
         if(currency!=base)Column(targets.at("base")) {
             YField(word("折合","換算額")+" · "+base.name,baseAmount,{baseAmount=it},numeric=true,inputTag="treat-base")

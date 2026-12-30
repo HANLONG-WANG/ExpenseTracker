@@ -75,15 +75,22 @@ internal class Viewport(val fitPaddingDp:Int=0) {
 
 @Composable internal fun GeoMap(pins:List<Pin>,lines:List<Line>,modifier:Modifier,view:Viewport=remember{Viewport()},
     area:SearchArea?=null,rectangle:Boolean=false,onHold:((GeoPoint)->Unit)?=null,
-    controls:Boolean=false,onLine:(String)->Unit={},onPin:(Pin)->Unit={}) {
+    controls:Boolean=false,onLine:(String)->Unit={},onPin:(Pin)->Unit={},
+    region:MapRegion?=null) {
     val t=LocalYohaku.current
-    val coords=pins.map{it.at}+lines.flatMap{it.points}+listOfNotNull(area?.corner(1),area?.corner(-1))
-    val lat=coords.minOfOrNull{it.lat}?:0.0
-    val lon=coords.minOfOrNull{it.lon}?:0.0
-    val dy=(coords.maxOfOrNull{it.lat}?:0.0)-lat
-    val dx=(coords.maxOfOrNull{it.lon}?:0.0)-lon
-    val mid=GeoPoint(lat+dy/2,lon+dx/2)
-    val center=view.center?:mid
+    val plan=LocalPlan.current
+    val features=pins.map{it.at}+lines.flatMap{it.points}+listOfNotNull(area?.corner(1),area?.corner(-1))
+    var chooseCity by remember{mutableStateOf(false)}
+    var cityFrame by remember(region,plan?.date){mutableStateOf<MapRegion?>(null)}
+    val fallback=if(features.isEmpty())cityFrame?:region?:remember(plan?.state,plan?.library,plan?.cities,plan?.date){
+        plan?.travelRegion()
+    } else null
+    val coords=features.ifEmpty{fallback?.bounds.orEmpty()}
+    val framePoints=coords.ifEmpty{listOfNotNull(view.center)}
+    val mid=if(framePoints.isEmpty())null else GeoPoint(
+        (framePoints.minOf{it.lat}+framePoints.maxOf{it.lat})/2,
+        (framePoints.minOf{it.lon}+framePoints.maxOf{it.lon})/2
+    )
     val shape=when(t.id){"objects"->RoundedCornerShape(23.dp);"journal"->RoundedCornerShape(5.dp);else->RectangleShape}
     val google=googleMapAvailable()
     var group by remember{mutableStateOf<List<Pin>>(emptyList())}
@@ -98,9 +105,18 @@ internal class Viewport(val fitPaddingDp:Int=0) {
         }
     }
     BoxWithConstraints(modifier.clip(shape).background(t.soft).border(1.dp,t.line,shape).testTag("travel-map")){
-        if(google) {
-            GoogleSurface(pins,lines,view,area,rectangle,controls,onHold,onLine,onPin){group=it}
-        }else if(coords.isNotEmpty() || view.center!=null){
+        if(mid==null) {
+            Column(Modifier.align(Alignment.Center).padding(end=if(controls)50.dp else 0.dp),
+                horizontalAlignment=Alignment.CenterHorizontally){
+                YText(word("还没有已定位的地点","位置情報のある場所がありません"),15)
+                if(plan!=null)YButton(word("选择城市","都市を選択"),{chooseCity=true},inline=true,compact=true)
+            }
+        }else if(google) {
+            GoogleSurface(pins,lines,view,area,rectangle,controls,coords,view.center?:mid,onHold,onLine,onPin){group=it}
+        }else{
+            val center=view.center?:mid
+            val dx=framePoints.maxOf{it.lon}-framePoints.minOf{it.lon}
+            val dy=framePoints.maxOf{it.lat}-framePoints.minOf{it.lat}
             val w=constraints.maxWidth.toFloat()
             val h=constraints.maxHeight.toFloat()
             val inset=if(controls)with(LocalDensity.current){50.dp.toPx()} else 0f
@@ -128,11 +144,12 @@ internal class Viewport(val fitPaddingDp:Int=0) {
             })
             Canvas(Modifier.fillMaxSize().pointerInput(Unit){detectTransformGestures{_,delta,z,_->pan(delta,z)}}
                 .pointerInput(center,view.zoom,lines){detectTapGestures(onLongPress={latest?.invoke(back(it))},onTap={tap->
-                    lines.firstOrNull{line->line.points.zipWithNext().any{(a,b)->
+                    val hit=lines.firstOrNull{line->line.points.zipWithNext().any{(a,b)->
                         val u=xy(a);val v=xy(b)-u;val r=tap-u
                         val f=((r.x*v.x+r.y*v.y)/v.getDistanceSquared().coerceAtLeast(1f)).coerceIn(0f,1f)
                         (r-v*f).getDistance()<12*density
-                    }}?.let{onLine(it.target)}
+                    }}
+                    if(hit!=null)onLine(hit.target) else latest?.invoke(back(tap))
                 })}){
                 val stride=step.toPx()
                 val grid=t.line.copy(alpha=.52f)
@@ -211,15 +228,31 @@ internal class Viewport(val fitPaddingDp:Int=0) {
                 }
             }
             YText(word("余量 · 示意图","余量 · 概略図"),11,Modifier.align(Alignment.BottomStart).padding(start=if(t.id=="objects")16.dp else 4.dp,bottom=3.dp).background(t.surface).padding(3.dp))
-        }else YText(word("还没有已定位的地点","位置情報のある場所がありません"),15,Modifier.align(Alignment.Center))
+        }
+        fallback?.city?.takeIf{!view.moved && view.center==null}?.let{city->
+            Row(Modifier.align(Alignment.TopStart).padding(6.dp).background(t.surface,shape).padding(horizontal=8.dp),
+                verticalAlignment=Alignment.CenterVertically){
+                YText(city.displayName(),13,Modifier.widthIn(max=132.dp),bold=true,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                city.sourceInfo()
+            }
+        }
+        val missingCoordinates=word("请先补充城市坐标","都市の座標を追加してください")
+        if(chooseCity && plan!=null)CityPicker(plan.vm,plan.t.bookId,plan.day.zone,emptyList(),{chooseCity=false}){city->
+            val selected=destinationRegion(listOf(city))
+            if(selected!=null){
+                cityFrame=selected
+                view.go(null)
+                chooseCity=false
+            }else plan.vm.error.value=missingCoordinates
+        }
     }
 }
 
 @Composable private fun GoogleSurface(pins:List<Pin>,lines:List<Line>,view:Viewport,area:SearchArea?,rectangle:Boolean,controls:Boolean,
-    onHold:((GeoPoint)->Unit)?,onLine:(String)->Unit,onPin:(Pin)->Unit,cluster:(List<Pin>)->Unit) {
+    fit:List<GeoPoint>,initial:GeoPoint,onHold:((GeoPoint)->Unit)?,onLine:(String)->Unit,onPin:(Pin)->Unit,cluster:(List<Pin>)->Unit) {
     val context=LocalContext.current
     val style=LocalYohaku.current.id
-    val surface=remember{MapView(context)}
+    val surface=remember{MapView(context,GoogleMapOptions().camera(CameraPosition.fromLatLngZoom(initial.latLng(),11f)))}
     val listener by rememberUpdatedState(onPin)
     val choose by rememberUpdatedState(cluster)
     var generation by remember{mutableIntStateOf(0)}
@@ -249,6 +282,7 @@ internal class Viewport(val fitPaddingDp:Int=0) {
                     map.setOnPoiClickListener{poi->view.poi=poi.placeId}
                 }
                 map.setOnPolylineClickListener{line->edge(line.tag as String)}
+                map.setOnMapClickListener{hold?.invoke(it.geo())}
                 map.setOnMapLongClickListener{hold?.invoke(it.geo())}
                 map.setOnCameraMoveStartedListener{reason->if(reason==GoogleMap.OnCameraMoveStartedListener.REASON_GESTURE)view.moved=true}
                 map.setOnCameraIdleListener{
@@ -282,7 +316,6 @@ internal class Viewport(val fitPaddingDp:Int=0) {
         if(created)lifecycle.addObserver(observer)
         onDispose{lifecycle.removeObserver(observer);sync(false)}
     }
-    val fit=pins.map{it.at}+lines.flatMap{it.points}+listOfNotNull(area?.corner(1),area?.corner(-1))
     LaunchedEffect(view.native,laidOut,view.center==null,fit){
         val map=view.native?:return@LaunchedEffect
         if(!laidOut || view.moved || view.center!=null || fit.isEmpty())return@LaunchedEffect

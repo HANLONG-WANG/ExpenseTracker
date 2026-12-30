@@ -32,72 +32,29 @@ import kotlinx.coroutines.launch
     "BEFORE_RESTORE"->word("恢复前","復元前")
     else->word("替换前","置換前")
 }}
-@Composable internal fun PlanUi.Comparison(a:Itinerary,b:Itinerary,optimizing:Boolean=false){
+@Composable private fun delta(label:String,old:Any?,new:Any?){
+    if(old==new)return
+    fun render(v:Any?)=v?.toString()?.ifBlank{null}?:"—"
+    FactRow(label,render(old)+" → "+render(new))
+}
+
+@Composable private fun PlanUi.DayDifferences(a:Itinerary,b:Itinerary,optimizing:Boolean){
     val theme=LocalYohaku.current
-    val left=totals(plan=a);val right=totals(plan=b)
-    fun total(value:Long)=cash(value)
-    if(a.copy(history=emptyList(),facts=emptyList(),orders=a.orders.sortedBy{it.id},costs=a.costs.sortedBy{it.id},
-            tickets=a.tickets.sortedBy{it.id})==b.copy(history=emptyList(),facts=emptyList(),orders=b.orders.sortedBy{it.id},
-            costs=b.costs.sortedBy{it.id},tickets=b.tickets.sortedBy{it.id}) && a.facts==b.facts)
-        YText(word("没有变化","変更なし"))
-    @Composable fun delta(label:String,old:Any?,new:Any?){
-        if(old==new)return
-        fun render(v:Any?)=v?.toString()?.ifBlank{null}?:"—"
-        FactRow(label,render(old)+" → "+render(new))
-    }
-    val routeCostsKnown=!optimizing || a.days.all{day->
-        val x=a.times(day.date)
-        val y=b.times(day.date)
-        x==y || x.routeDelta(y)!=null && a.routePricesKnown(x) && b.routePricesKnown(y)
-    }
-    if(!routeCostsKnown || optimizing && (!left.complete || !right.complete)){
-        YText(word("费用差待查","費用差は未確認"),color=theme.warm)
-    }else if(left!=right || optimizing){
-        YText(total(left.total)+" → "+total(right.total),17,number=true)
-        if(left.complete && right.complete)
-            YText(word("差额 ","差額 ")+TravelPriceDelta(right.total-left.total,b.base).display())
-        else YText(word("价格或汇率待查","価格・レート未確認"))
-    }
-    if(left!=right){
-        if(!optimizing || left.due!=right.due)YText(word("待付 ","支払予定 ")+total(left.due)+" → "+total(right.due))
-        if(!optimizing || left.declared!=right.declared)YText(word("已付声明 ","支払申告 ")+total(left.declared)+" → "+total(right.declared))
-    }
-    if(a.selected!=b.selected)YText(word("更新当前生效方案","適用中のプランを変更"))
-    @Composable fun route(plan:Itinerary,m:Move):String {
-        val source=when {
-            m.transit.isNotEmpty()->m.transit.joinToString(" · "){it.run+" "+it.version}
-            m.order!=null->word("预订","予約")
-            else->word("手填路段","手入力の区間")
-        }
-        val endpoints=if(optimizing){
-            val from=plan.nodes.first{it.id==m.from}
-            val to=plan.nodes.first{it.id==m.to}
-            (place(from.exitPlace)?.fields?.name?:from.title)+" → "+to.title
-        }else null
-        return listOfNotNull(endpoints,moveLabel(m),m.summary.opt(),m.departure?.time,m.arrival?.time,
-            if(m.buffer>0)word("缓冲 ","余裕 ")+m.buffer+" min" else null,source).joinToString(" · ")
-    }
-    if(a.moves.any{old->old.active && old.transit.isNotEmpty() &&
-            b.moves.any{it.active && it.pair==old.pair && it.transit.isEmpty() && it.order==null}}){
-        YText(word("改为手填路段，原班次与线路将不再使用","手入力の区間に変更し、元の便と経路を使わなくなります"),color=theme.warm)
-    }
-    a.moves.filter{it.active && it !in b.moves}.forEach{m->
-        YText("− "+route(a,m))
-    }
-    b.moves.filter{it.active && it !in a.moves}.forEach{m->
-        YText("+ "+route(b,m))
-    }
     val dates=(a.days+b.days).map{it.date}.distinct().sorted()
     for(d in dates){
         val before=a.days.find{it.date==d}
         val after=b.days.find{it.date==d}
         val x=before?.let{a.times(d)}
         val y=after?.let{b.times(d)}
-        if(before==after && x==y && a.effective(d)==b.effective(d))continue
+        if(before==after && x==y)continue
         TripCard(Modifier.fillMaxWidth()){
             YText(d+after?.title.opt()?.let{" · "+it}.orEmpty(),17,bold=true)
             if(before!=null && after!=null){
+                delta(word("标题","タイトル"),before.title,after.title)
                 delta(word("备注","メモ"),before.note,after.note)
+                delta(word("步行上限","徒歩の上限"),before.walkLimit,after.walkLimit)
+                delta(word("起点","出発地"),placeLabel(before.origin),placeLabel(after.origin))
+                delta(word("终点","到着地"),placeLabel(before.destination),placeLabel(after.destination))
                 delta(word("出发","出発"),before.start,after.start)
                 delta(word("时区","時間帯"),before.zone,after.zone)
             }
@@ -117,28 +74,128 @@ import kotlinx.coroutines.launch
                     FactRow(word("步行","徒歩"),change.walking?.let{minutes(x.walking,y.walking,it)}?:word("待查","未確認"))
                 }
             }else if(x!=null && y!=null){
-                YText(word("移动 ","移動 ")+"${x.ride} → ${y.ride} "+word("分","分")+
-                    if(x.unknown || y.unknown)word(" · 有待查","・未確認あり") else "")
-                YText(word("步行 ","徒歩 ")+"${x.walking} → ${y.walking} "+word("分","分"))
+                delta(word("移动（分）","移動（分）"),x.ride,y.ride)
+                delta(word("步行（分）","徒歩（分）"),x.walking,y.walking)
             }
-            for((timeline,prefix) in listOf(x to word("原","前"),y to word("新","後"))){
-                if(timeline==null)continue
-                YText(prefix+(if(timeline.rows.isEmpty())" —" else " · ")+timeline.rows.joinToString(" → "){row->
-                    val time=row.begin?.clockAt(row.zone).orEmpty()
-                    val name=if(row.stop.skipped)"("+row.stop.title+")" else row.stop.title
-                    "$time $name".trim()
-                },14,color=if(timeline===x)theme.muted else theme.ink)
-                if(optimizing)MissingLegs(timeline)
-                timeline.issues.filter{it.warning && (!optimizing || it.code!=Problem.DETACHED) || it.code==Problem.GAP || optimizing &&
-                    it.code in setOf(Problem.UNKNOWN_TIMING,Problem.UNKNOWN_STOP)}.forEach{i->
-                    YText(problem(i)+" "+timeline.rows.find{it.stop.id==i.node}?.stop?.title.orEmpty(),13,color=if(i.warning)theme.warm else theme.accent)
+            val earlier=x?.rows.orEmpty().associateBy{it.stop.id}
+            val later=y?.rows.orEmpty().associateBy{it.stop.id}
+            val commonBefore=earlier.keys.filter{it in later}
+            val commonAfter=later.keys.filter{it in earlier}
+            if(optimizing && earlier.keys.toList()==later.keys.toList() && x?.rows?.map{it.move}==y?.rows?.map{it.move})
+                YText(word("顺序不变，仅调整时间","順序はそのまま、時刻のみ調整"),color=theme.accent)
+            for((id,row) in later){
+                val old=earlier[id]
+                val clock=row.begin?.clockAt(row.zone)
+                if(old==null){
+                    val prior=a.nodes.find{it.id==id}
+                    val position=later.keys.indexOf(id)+1
+                    val slot=word("第 ${position} 站","${position} 番目")
+                    val from=prior?.date?.opt()?.let{"$it → $d"}
+                    val whenPlanned=clock?:word("时刻待定","時刻未定")
+                    FactRow("+ "+row.stop.title,listOfNotNull(from,slot,whenPlanned).joinToString(" · "))
+                    if(prior?.time!=null && prior.time!=row.stop.time)
+                        delta(row.stop.title+" · "+word("指定时间","指定時刻"),prior.time,row.stop.time)
+                    continue
+                }
+                if(commonBefore.indexOf(id)!=commonAfter.indexOf(id))
+                    delta(row.stop.title+" · "+word("顺序","順序"),earlier.keys.indexOf(id)+1,later.keys.indexOf(id)+1)
+                if(old.stop.time!=row.stop.time)delta(row.stop.title+" · "+word("指定时间","指定時刻"),old.stop.time,row.stop.time)
+                else if(!optimizing || old.eta==row.eta || old.begin!=old.eta || row.begin!=row.eta || x?.unknown==true || y?.unknown==true)
+                    delta(row.stop.title,old.begin?.clockAt(old.zone),clock)
+            }
+            if(y!=null){
+                val conflicts=y.clockConflicts()
+                for((prior,next) in conflicts){
+                    YText(word("时间冲突","時刻が逆転")+" · "+
+                        prior.stop.title+" "+prior.begin!!.clockAt(prior.zone)+" → "+
+                        next.stop.title+" "+next.begin!!.clockAt(next.zone),color=theme.warm)
+                }
+                if(optimizing)MissingLegs(y)
+                y.issues.filter{it !in x?.issues.orEmpty() && (it.warning && it.code!=Problem.DETACHED ||
+                    it.code==Problem.GAP || optimizing && it.code==Problem.UNKNOWN_STOP)}.forEach{i->
+                    YText(problem(i)+" "+later[i.node]?.stop?.title.orEmpty(),13,color=if(i.warning)theme.warm else theme.accent)
+                }
+            }
+            var expanded by rememberSaveable(d){mutableStateOf(false)}
+            YDisclosure(word("完整行程对比","旅程全体を比較"),expanded,{expanded=!expanded},toggleTag="compare-day-$d"){
+                for((timeline,prefix) in listOf(x to word("原","前"),y to word("新","後"))){
+                    if(timeline==null)continue
+                    YText(prefix+(if(timeline.rows.isEmpty())" —" else " · ")+timeline.rows.joinToString(" → "){row->
+                        val time=row.begin?.clockAt(row.zone).orEmpty()
+                        val name=if(row.stop.skipped)"("+row.stop.title+")" else row.stop.title
+                        "$time $name".trim()
+                    },14,color=if(timeline===x)theme.muted else theme.ink)
+                    timeline.issues.filter{it.warning || it.code==Problem.GAP}.forEach{i->
+                        YText(problem(i)+" "+timeline.rows.find{it.stop.id==i.node}?.stop?.title.orEmpty(),13,color=if(i.warning)theme.warm else theme.accent)
+                    }
                 }
             }
         }
     }
+}
+
+@Composable internal fun PlanUi.Comparison(a:Itinerary,b:Itinerary,optimizing:Boolean=false){
+    val theme=LocalYohaku.current
+    if(a.samePlan(b)){
+        YText(word("没有变化","変更なし"))
+        return
+    }
+    val scope=basis.value?:t.budgetBasis
+    val left=totals(scope,plan=a);val right=totals(scope,plan=b)
+    fun total(value:Long)=cash(value)
+    val routeCostsKnown=!optimizing || a.days.all{day->
+        val x=a.times(day.date)
+        val y=b.times(day.date)
+        x==y || x.routeDelta(y)!=null && a.routePricesKnown(x) && b.routePricesKnown(y)
+    }
+    if(!routeCostsKnown || optimizing && (!left.complete || !right.complete)){
+        YText(word("费用差待查","費用差は未確認"),color=theme.warm)
+    }else if(left.total!=right.total || left.complete!=right.complete || optimizing){
+        YText(basisName(scope),13,color=theme.muted)
+        YText(total(left.total)+" → "+total(right.total),17,number=true)
+        if(left.complete && right.complete)
+            YText(word("差额 ","差額 ")+TravelPriceDelta(right.total-left.total,b.base).display())
+        else YText(word("价格或汇率待查","価格・レート未確認"))
+    }
+    if(left!=right){
+        if(left.due!=right.due)YText(word("待付 ","支払予定 ")+total(left.due)+" → "+total(right.due))
+        if(left.declared!=right.declared)YText(word("已付声明 ","支払申告 ")+total(left.declared)+" → "+total(right.declared))
+    }
+    if(a.selected!=b.selected)YText(word("更新当前生效方案","適用中のプランを変更"))
+    @Composable fun route(plan:Itinerary,m:Move):String {
+        val source=when {
+            m.transit.isNotEmpty()->m.transit.joinToString(" · "){it.run+" "+it.version}
+            m.order!=null->word("预订","予約")
+            else->word("手填路段","手入力の区間")
+        }
+        val from=plan.nodes.find{it.id==m.from}
+        val to=plan.nodes.find{it.id==m.to}
+        val endpoints=if(from!=null && to!=null)
+            (place(from.exitPlace)?.fields?.name?:from.title)+" → "+to.title else null
+        return listOfNotNull(endpoints,moveLabel(m),m.summary.opt(),m.departure?.time,m.arrival?.time,
+            if(m.buffer>0)word("缓冲 ","余裕 ")+m.buffer+" min" else null,source).joinToString(" · ")
+    }
+    if(a.moves.any{old->old.active && old.transit.isNotEmpty() &&
+            b.moves.any{it.active && it.pair==old.pair && it.transit.isEmpty() && it.order==null}}){
+        YText(word("改为手填路段，原班次与线路将不再使用","手入力の区間に変更し、元の便と経路を使わなくなります"),color=theme.warm)
+    }
+    a.moves.filter{it.active && it !in b.moves}.forEach{m->
+        val next=b.moves.find{it.id==m.id}
+        if(next!=null && !next.active && b.moves.none{it.active && it.pair==m.pair})
+            YText(word("需重接 · ","再接続が必要 · ")+route(a,m),color=theme.warm)
+        else if(next==null || next.copy(date=m.date)!=m)YText("− "+route(a,m))
+    }
+    b.moves.filter{it.active && it !in a.moves}.forEach{m->
+        val old=a.moves.find{it.id==m.id}
+        if(old!=null && old.copy(date=m.date)==m)delta(route(b,m),old.date,m.date)
+        else YText("+ "+route(b,m))
+    }
+    DayDifferences(a,b,optimizing)
     for(n in a.nodes.filter{n->b.nodes.none{it.id==n.id}})YText(word("移出 ","削除 ")+n.title,color=theme.warm)
     for(n in b.nodes){
         val old=a.nodes.find{it.id==n.id}?:continue
+        if(n==old)continue
+        delta(word("名称","名前"),old.title,n.title)
         delta(n.title+" · "+word("停留","滞在"),old.minutes,n.minutes)
         delta(n.title+" · "+word("备注","メモ"),old.note,n.note)
         delta(n.title+" · "+word("营业","営業時間"),old.opens,n.opens)
@@ -149,6 +206,9 @@ import kotlinx.coroutines.launch
         if(old.skipped!=n.skipped)FactRow(n.title,if(n.skipped)word("跳过","スキップ") else word("恢复安排","予定を再開"))
         delta(n.title+" · "+word("地点","場所"),placeLabel(old.place),placeLabel(n.place))
     }
+    a.costs.filter{old->b.costs.none{it.id==old.id}}.forEach{old->
+        YText("− "+old.title+" · "+(old.amount?.display()?:word("待查","未確認")),color=theme.warm)
+    }
     b.costs.filter{it !in a.costs}.forEach{cost->
         val previous=a.costs.find{it.id==cost.id}
         val prior=previous?.let{it.amount?.display()?:word("待查","未確認")}
@@ -156,7 +216,10 @@ import kotlinx.coroutines.launch
             @Composable fun shares(q:Quote)=q.portions.flatMap{it.shares.entries}.groupBy{it.key}.map{(id,v)->
                 member(id)+" "+q.unit?.copy(minor=v.sumOf{it.value})?.display().orEmpty()
             }.joinToString()
+            @Composable fun payers(q:Quote)=q.portions.map{it.payer?.let{key->member(key)}?:word("待定","未定")}.joinToString()
+            delta(cost.title+" · "+word("付款人","支払者"),payers(previous.quote),payers(cost.quote))
             delta(word("分摊","分担"),shares(previous.quote),shares(cost.quote))
+            delta(word("使用日期","利用日"),previous.dates.joinToString(),cost.dates.joinToString())
         }
         YText(cost.title+" · "+prior?.let{"$it → "}.orEmpty()+(cost.amount?.display()?:word("待查","未確認"))+cost.categoryName.opt()?.let{" · "+it}.orEmpty())
         if(cost.quote.perPerson)YText(cost.quote.unit?.display().orEmpty()+" × "+cost.quote.count)
@@ -258,6 +321,7 @@ import kotlinx.coroutines.launch
     val ui=this
     val f=fields(editing=false){
         this["date"]=date;this["last"]=date;this["scope"]="DAY";this["left"]="work"
+        stack.value.lastOrNull()?.takeIf{it.startsWith("alt|compare:")}?.let{this["right"]=it.substringAfter("alt|compare:")}
     }
     GuardFormChanges(f["name"],f["scope"],f["last"],f["date"],f["family"])
     val options=state.versions.filter{(it.reason=="ALT")==alternatives}
@@ -459,10 +523,27 @@ import kotlinx.coroutines.launch
         PlacePicker(f,"origin",travelText(R.string.travel_origin),true)
         PlacePicker(f,"destination",travelText(R.string.travel_destination_end),true)
         f.toggle("preferCost",word("优先降低费用","費用を優先"))
-        YText(word("锁定安排","固定する予定"))
-        p.stops(date).filter{!p.locked(it)}.forEach{n->YToggle(n.title,n.id in f.ids("locks"),{f.flip("locks",n.id);choice=null})}
+        val initial=remember(p,date){p.times(date)}
+        val gaps=initial.missingLegs()
+        val stays=initial.rows.filter{row->row.issues.any{it.code==Problem.UNKNOWN_STOP}}
+        val missingStart=initial.rows.firstOrNull{!it.stop.skipped}?.begin==null && initial.rows.any{!it.stop.skipped}
+        val missingCount=gaps.size+stays.size+if(missingStart)1 else 0
+        if(missingCount>0){
+            var open by rememberSaveable(date){mutableStateOf(false)}
+            YDisclosure(word("待补时间 · $missingCount","時刻の未設定 · $missingCount"),open,{open=!open}){
+                if(missingStart)YLink(word("当日出发时间","当日の出発時刻"),{show("day")})
+                gaps.forEach{(a,b)->YLink(word("移动 · ","移動 · ")+a.title+" → "+b.title,{show("leg",b.id)})}
+                stays.forEach{row->
+                    YLink(word("停留 · ","滞在 · ")+row.stop.title,{show("node",row.stop.id)})
+                }
+            }
+        }
         val locks=f.ids("locks").toSet()
-        val allowed=p.optimizationScope(p.times(date),f["window"],now,locks)
+        var showLocks by rememberSaveable(date){mutableStateOf(false)}
+        YDisclosure(word("锁定安排","固定する予定"),showLocks,{showLocks=!showLocks},summary=locks.size.toString()){
+            p.stops(date).filter{!p.locked(it)}.forEach{n->YToggle(n.title,n.id in locks,{f.flip("locks",n.id);choice=null})}
+        }
+        val allowed=p.optimizationScope(initial,f["window"],now,locks)
         val free=p.stops(date).filter{it.id in allowed}
         val tomorrow=p.days.getOrNull(p.days.indexOf(day)+1)
         if(f["window"]=="REST" && tomorrow!=null && free.isNotEmpty()){
@@ -494,7 +575,7 @@ import kotlinx.coroutines.launch
             val proposal=input.optimize(date,f["window"],at,locks,f.yes("preferCost")){candidate->
                 totals(plan=candidate).takeIf{it.complete}?.total
             }
-            choice=proposal.copy(changed=proposal.result!=p)
+            choice=proposal.copy(changed=!proposal.result.samePlan(p))
         }},Modifier.testTag("optimize-compare"))
         choice?.let{option->
             when(option.outcome){
@@ -507,11 +588,17 @@ import kotlinx.coroutines.launch
                 OptimizationOutcome.GROUPED->YText(word("按区域分组","地域別の提案"),17,Modifier.testTag("optimize-grouped"),bold=true)
                 OptimizationOutcome.IMPROVED->Unit
             }
-            if(!option.changed){
-                if(option.missing)MissingLegs(p.times(date))
-            }else {
+            if(option.outcome in setOf(OptimizationOutcome.MISSING_LEGS,OptimizationOutcome.PARTIAL))
+                option.missingExample?.let{(a,b)->YText(word("缺少路段 · ","不足している区間 · ")+a.title+" → "+b.title, color=LocalYohaku.current.warm)}
+            if(option.changed){
                 Comparison(p,option.result,optimizing=true)
-                YButton(word("采用建议","提案を採用"),{propose{option.result}},Modifier.testTag("optimize-adopt"),primary=true)
+                val timeOnly=option.result.nodes.map{it.id to it.date}==p.nodes.map{it.id to it.date} && option.result.moves==p.moves
+                YButton(if(timeOnly)word("核对时间调整","時刻の調整を確認") else word("采用建议","提案を採用"),
+                    {propose{option.result}},Modifier.testTag("optimize-adopt"),primary=true)
+            }else if(option.missing){
+                if(missingStart)YLink(word("补充出发时间","出発時刻を入力"),{show("day")})
+                gaps.firstOrNull()?.let{(a,b)->YLink(word("补充移动 · ","移動を入力 · ")+a.title+" → "+b.title,{show("leg",b.id)})}
+                stays.firstOrNull()?.let{row->YLink(word("补充停留 · ","滞在を入力 · ")+row.stop.title,{show("node",row.stop.id)})}
             }
         }
     }

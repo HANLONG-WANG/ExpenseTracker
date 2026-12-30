@@ -48,7 +48,7 @@ import android.net.Uri
     val ui=this
     TravelPage(travelText(R.string.travel_orders),close,action={
         YIconButton("file",word("从文件导入","資料を保存"),{show("files")})
-        YIconButton("add",word("新增","追加"),{show("book","TRANSPORT")},Modifier.testTag("new-order"))
+        YIconButton("add",word("新增","追加"),{show("book",type.ifBlank{"TRANSPORT"})},Modifier.testTag("new-order"))
     }){
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
             (listOf("")+bookingTypes).forEach{key->YToggleChip(if(key=="")all else bookingType(key),type==key,{type=key})}
@@ -69,7 +69,7 @@ import android.net.Uri
         if(filter){
             f.choice("date",word("使用日","利用日"),listOf("" to all)+p.days.map{it.date to label(it.date)})
             f.choice("state",word("状态","状態"),listOf("" to all)+p.orders.map{it.state}.distinct().map{it to statusName(it)})
-            val labels=p.costs.map{paymentLabel(it)}.distinct()
+            val labels=p.orders.map{o->paymentLabel(p.costs.find{it.target==o.id})}.distinct()
             f.choice("paid",word("付款进度","支払状況"),listOf("" to all)+labels.map{it to it})
             f.toggle("urgent",word("48 小时内到期","48 時間以内に期限"))
             YLink(word("清除","クリア"),{f.values.clear();type=""})
@@ -77,12 +77,20 @@ import android.net.Uri
         val orders=p.orders.sortedBy{it.date}.filter{o->
             val expires=listOfNotNull(o.cancelBy,o.deadline,o.stay?.latest,o.stay?.checkOut).any{it.instant.toEpochMilli()-now in 0..172800000}
             (type.isBlank()||type==o.type) && (f["state"].isBlank()||f["state"]==o.state) &&
+                (f["paid"].isBlank() || f["paid"]==paymentLabel(p.costs.find{it.target==o.id})) &&
                 (f["date"].isBlank() || f["date"]==o.date || f["date"] in o.stay?.nights.orEmpty() ||
                     o.segments.any{it.depart.date==f["date"] || it.arrive.date==f["date"]}) && (!f.yes("urgent")||expires)
         }
-        if(orders.isEmpty())TripArt("EMPTY",Modifier.fillMaxWidth().height(160.dp))
-        orders.filter{o->f["paid"].isBlank() || f["paid"]==paymentLabel(p.costs.find{it.target==o.id})}
-            .groupBy{it.date}.forEach{(date,rows)->
+        if(orders.isEmpty()){
+            if(p.orders.isEmpty()){
+                TripArt("EMPTY",Modifier.fillMaxWidth().height(124.dp))
+                YButton(word("添加预订","予約を追加"),{show("book",type.ifBlank{"TRANSPORT"})},primary=true)
+            }else{
+                YText(word("没有符合条件的预订","該当する予約はありません"),color=LocalYohaku.current.muted)
+                if(!filter)YButton(word("清除筛选","絞り込みを解除"),{f.values.clear();type=""})
+            }
+        }
+        orders.groupBy{it.date}.forEach{(date,rows)->
                 if(date!=null){
                     val d=LocalDate.parse(date)
                     TravelSection(date.takeLast(5).replace('-','/'),word("周","")+word("一二三四五六日","月火水木金土日")[d.dayOfWeek.value-1]+word("","曜日"))

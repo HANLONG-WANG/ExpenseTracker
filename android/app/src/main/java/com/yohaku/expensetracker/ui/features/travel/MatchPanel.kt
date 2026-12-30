@@ -64,6 +64,27 @@ internal val LocalPlaceSearch=staticCompositionLocalOf<TravelServices?>{null}
         partySize?.let{word("$it 人","$it 人")}).joinToString(" · ")
 }
 
+@Composable private fun MatchSummary(vm:AppViewModel,side:MatchSide,cities:List<City>,keep:Boolean){
+    val (place,fields)=side.item
+    val theme=LocalYohaku.current
+    val versions by remember(place.bookId,place.id){
+        vm.travel.places.familyVersions(place.bookId,place.id)
+    }.collectAsStateWithLifecycle(emptyList())
+    TravelGroup {
+        val role=if(keep)word("保留","残す場所")else word("并入","統合元")
+        YText(role+" · "+fields.name,theme.type.section,bold=true,color=if(keep)theme.accent else theme.warm)
+        val city=cities.find{it.id==place.cityId}?.displayName()
+        val area=listOfNotNull(city,fields.address.ifBlank{null}).joinToString(" · ")
+        if(area.isNotBlank())YText(area)
+        val version=versions.firstOrNull{it.id==place.currentRevisionId}
+        val updated=java.time.Instant.ofEpochMilli(place.updatedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val facts=listOfNotNull(version?.let{"v"+it.seq},updated.toString(),place.preference.note.ifBlank{null})
+        YText(facts.joinToString(" · "),theme.type.label,color=theme.muted)
+        YText(listOf(word("到访","訪問")+" "+side.visits,word("收藏","保存")+" "+side.favorites.size,
+            word("商户","お店")+" "+side.links.size,word("原件","原本")+" "+side.assets).joinToString(" · "),theme.type.label)
+    }
+}
+
 @Composable internal fun MatchPanel(vm:AppViewModel,s:BookSnapshot,trip:Trip?,review:PlaceMatch,
     images:List<LoadedImage>,close:()->Unit,done:()->Unit){
     val own=review.original.item
@@ -79,13 +100,13 @@ internal val LocalPlaceSearch=staticCompositionLocalOf<TravelServices?>{null}
     val canApply=conflicts.all{it in choice.takeOther} && (review.branches.size<2 || choice.branch!=null) &&
         (cityIds.size<2 || choice.city!=null)
     YSheet(heading,close){
-        YText(if(other==null)own.fields.name else word("保留","残す場所")+" · "+own.fields.name,18,bold=true)
-        if(own.fields.address.isNotBlank())YText(own.fields.address)
+        if(other==null){
+            YText(own.fields.name,18,bold=true)
+            if(own.fields.address.isNotBlank())YText(own.fields.address)
+        }else MatchSummary(vm,review.original,cities,true)
         if(review.former.isNotEmpty())YText(word("此条目曾有其他关联","以前の連携履歴があります"))
         if(other!=null){
-            YText(word("并入","統合元")+" · "+other.item.fields.name)
-            YText(listOf(other.item.fields.address,word("到访","訪問")+" "+other.visits,
-                word("原件","原本")+" "+other.assets).filter{it.isNotBlank()}.joinToString(" · "))
+            MatchSummary(vm,other,cities,false)
             if(answer==null && other.binding!=null)YText(word("解除并入地点的 Google 关联","統合元の Google 連携を解除します"))
             YText(word("合并会转移收藏、分组和商户关联，旧版本与到访保留。无法自动撤销。",
                 "お気に入り・グループ・店舗との連携を移します。旧版と訪問履歴は残ります。元に戻せません。"))

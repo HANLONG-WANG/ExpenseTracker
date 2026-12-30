@@ -1,5 +1,13 @@
 package com.yohaku.expensetracker.domain.travel
 
+// Rebuilding a scope may append the same rows in a different persistence order.
+// Stop order, selected editions and actual visits remain meaningful changes.
+fun Itinerary.samePlan(other:Itinerary):Boolean {
+    fun Itinerary.comparable()=copy(moves=moves.sortedBy{it.id},orders=orders.sortedBy{it.id},
+        tickets=tickets.sortedBy{it.id},costs=costs.sortedBy{it.id},history=emptyList())
+    return this==other || comparable()==other.comparable()
+}
+
 /** Replace only flexible blocks, preserving common anchors and explicit cross-date decisions. */
 fun Itinerary.restore(source:Itinerary,dates:Set<String>,bringBack:Boolean,shift:Boolean=false,
                       scope:Set<String> = emptySet()):Itinerary {
@@ -52,14 +60,16 @@ fun Itinerary.restore(source:Itinerary,dates:Set<String>,bringBack:Boolean,shift
 
 fun Itinerary.swap(a:String,b:String):Itinerary {
     require(a!=b)
-    val source=copy(nodes=nodes.map{n->if(locked(n)||n.side!=null)n else n.copy(date=when(n.date){a->b;b->a;else->n.date})})
+    val source=relocate(nodes.filter{!locked(it) && it.side==null && (it.date==a || it.date==b)}
+        .associate{it.id to if(it.date==a)b else a})
     return restore(source,setOf(a,b),true)
 }
 
 enum class OptimizationOutcome { NO_REORDER, INCOMPLETE_TIMING, MISSING_LEGS, PARTIAL, COMPARED, GROUPED, IMPROVED }
 
 /** Missing data in rejected trials explains a no-op but never changes the displayed route's totals. */
-data class Optimization(val result:Itinerary,val missing:Boolean,val changed:Boolean,val outcome:OptimizationOutcome) {
+data class Optimization(val result:Itinerary,val missing:Boolean,val changed:Boolean,val outcome:OptimizationOutcome,
+    val missingExample:Pair<Stop,Stop>?=null) {
     val grouped get()=outcome==OptimizationOutcome.GROUPED
 }
 
@@ -160,14 +170,14 @@ fun Itinerary.optimize(date:String,window:String,now:Long,extraLocks:Set<String>
     var bestScore=score(initial)
     var comparedOrder=false
     var skippedOrder=false
-    var missingLegs=false
+    var missingExample:Pair<Stop,Stop>?=null
     fun consider(plan:Itinerary,t:Timeline=plan.times(date)){
         val candidate=plan.score(t)
         if(plan.nodes!=nodes){
             if(candidate!=null)comparedOrder=true
             else{
                 skippedOrder=true
-                if(t.issues.any{it.code==Problem.UNKNOWN_MOVE})missingLegs=true
+                if(missingExample==null)missingExample=t.missingLegs().firstOrNull()
             }
         }
         if(candidate==null)return
@@ -224,8 +234,8 @@ fun Itinerary.optimize(date:String,window:String,now:Long,extraLocks:Set<String>
         blocks.isEmpty()->OptimizationOutcome.NO_REORDER
         comparedOrder && skippedOrder->OptimizationOutcome.PARTIAL
         comparedOrder->OptimizationOutcome.COMPARED
-        missingLegs->OptimizationOutcome.MISSING_LEGS
+        missingExample!=null->OptimizationOutcome.MISSING_LEGS
         else->OptimizationOutcome.INCOMPLETE_TIMING
     }
-    return Optimization(best,initial.unknown || best.times(date).unknown,best!=this,outcome)
+    return Optimization(best,initial.unknown || best.times(date).unknown,best!=this,outcome,missingExample)
 }

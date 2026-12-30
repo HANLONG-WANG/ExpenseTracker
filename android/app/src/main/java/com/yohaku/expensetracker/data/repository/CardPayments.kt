@@ -89,29 +89,40 @@ internal fun recordedSinglePaymentDate(event:EventEntity,rule:FinancialRuleVersi
 
 internal data class CardEntrySchedule(val terms:FinancialScheduleTerms?=null,val paymentAccountId:String?=null,val issue:String?=null)
 
-/** Shared by recorded CARD_ENTRY predictions and pending recurring purchases. */
-internal fun cardEntrySchedule(event:EventEntity,accounts:List<AccountEntity>,rules:List<FinancialRuleEntity>):CardEntrySchedule {
-    val account=accounts.first{it.id==event.accountId}
-    fun failed(issue:String)=CardEntrySchedule(issue=issue)
-    val mode=FinanceMode.valueOf(event.cardPaymentMode!!)
-    val incomplete=if(mode==FinanceMode.INSTALLMENT)"CARD_INSTALLMENT_RULE_INCOMPLETE"else if(event.cardPaymentChoice=="BONUS")"CARD_BONUS_RULE_INCOMPLETE"else "CARD_SINGLE_RULE_INCOMPLETE"
-    val row=rules.cardRule(account.id,event.date,mode.name)
-        ?:return failed(if(rules.any{it.accountId==account.id&&it.mode==mode.name})"CARD_RULE_STARTS_LATER"else incomplete)
-    val rule=Json.decodeFromString<FinancialRuleVersion>(row.json)
+/** Validate draft and saved payment terms with the same version, payer and period checks. */
+private inline fun <T> checkedCardRule(
+    accountId:String,date:String,choice:String?,mode:FinanceMode,periods:Int?,
+    accounts:List<AccountEntity>,rules:List<FinancialRuleEntity>,
+    failed:(String)->T, ready:(FinancialRuleVersion,BillingRule,String,Int)->T
+):T {
+    val incomplete=if(mode==FinanceMode.INSTALLMENT)"CARD_INSTALLMENT_RULE_INCOMPLETE"else if(choice=="BONUS")"CARD_BONUS_RULE_INCOMPLETE"else "CARD_SINGLE_RULE_INCOMPLETE"
+    val row=rules.cardRule(accountId,date,mode.name)
+        ?:return failed(if(rules.any{it.accountId==accountId&&it.mode==mode.name})"CARD_RULE_STARTS_LATER"else incomplete)
+    val rule=row.definition()
     val billing=rule.billing?:return failed(incomplete)
     val payer=accounts.firstOrNull{it.id==billing.paymentAccountId}
         ?:return failed("CARD_PAYMENT_ACCOUNT_REQUIRED")
     if(AccountType.valueOf(payer.type).debt)return failed("CARD_PAYMENT_ACCOUNT_REQUIRED")
     if(!payer.active)return failed("CARD_PAYMENT_ACCOUNT_INACTIVE")
     if(rule.readiness()!=RuleReadiness.Complete)return failed(incomplete)
-    if(event.cardPaymentChoice=="BONUS"&&(bonusPaymentIssues(rule.bonusPayments).isNotEmpty()||bonusPaymentDate(LocalDate.parse(event.date),rule.bonusPayments)==null))return failed(incomplete)
-    val count=if(mode==FinanceMode.SINGLE)1 else event.cardPaymentPeriods?:return failed("CARD_INSTALLMENT_PERIODS_UNSUPPORTED")
+    if(choice=="BONUS"&&(bonusPaymentIssues(rule.bonusPayments).isNotEmpty()||bonusPaymentDate(LocalDate.parse(date),rule.bonusPayments)==null))return failed(incomplete)
+    val count=if(mode==FinanceMode.SINGLE)1 else periods?:return failed("CARD_INSTALLMENT_PERIODS_UNSUPPORTED")
     if(mode==FinanceMode.INSTALLMENT&&count !in rule.installment!!.supportedPeriods)return failed("CARD_INSTALLMENT_PERIODS_UNSUPPORTED")
+    return ready(rule,billing,payer.id,count)
+}
+
+internal fun BookSnapshot.installmentIssue(accountId:String,date:String,periods:Int):String? =
+    checkedCardRule(accountId,date,"INSTALLMENT",FinanceMode.INSTALLMENT,periods,accounts,cardRules,{it}){_,_,_,_->null}
+
+/** Shared by recorded CARD_ENTRY predictions and pending recurring purchases. */
+internal fun cardEntrySchedule(event:EventEntity,accounts:List<AccountEntity>,rules:List<FinancialRuleEntity>):CardEntrySchedule =
+    checkedCardRule(event.accountId,event.date,event.cardPaymentChoice,FinanceMode.valueOf(event.cardPaymentMode!!),
+        event.cardPaymentPeriods,accounts,rules,{CardEntrySchedule(issue=it)}){rule,billing,payerId,count->
     if(event.cardPaymentChoice=="DEFERRED"&&YearMonth.parse(event.cardPaymentMonth)<billingDates(LocalDate.parse(event.date),billing).paymentMonth)
-        return failed("plan.deferredMonth")
+        return@checkedCardRule CardEntrySchedule(issue="plan.deferredMonth")
     val first=recordedSinglePaymentDate(event,rule)
     val dates=if(count==1)listOf(first.toString())else (0 until count).map{billing.monthlyPayment(first,it.toLong()).toString()}
-    return CardEntrySchedule(FinancialScheduleTerms(event.date,dates,additionalFees=event.cardPaymentFeeMinor?.let{listOf(AdditionalPeriodFee(1,it))}.orEmpty()),payer.id)
+    CardEntrySchedule(FinancialScheduleTerms(event.date,dates,additionalFees=event.cardPaymentFeeMinor?.let{listOf(AdditionalPeriodFee(1,it))}.orEmpty()),payerId)
 }
 
 internal suspend fun LedgerRepository.refreshCardPredictions(change:PreparedLedgerChange,stateProvider:(suspend ()->FinancialReviewState)? = null) {

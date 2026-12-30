@@ -63,14 +63,18 @@ internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant
         .thenBy{ticketTime(it)?.let{v->v<now}?:false}.thenBy{ticketTime(it)?:Long.MAX_VALUE})
     TravelPage(travelText(R.string.travel_wallet),close,action={
         YIconButton("file",word("导入原件","原本を保存"),{show("files")})
-        YIconButton("add",word("新增","追加"),{show("proof")},Modifier.testTag("new-ticket"))
+        YIconButton("add",word("新增","追加"),{show("proof",if(pass)"new-pass" else "")},Modifier.testTag("new-ticket"))
     }){
         FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
             YLink(travelText(R.string.travel_check_offline),{show("offline")},Modifier.testTag("offline-check"))
             CloudStart(vm,t,t.target().copy(kind="TICKET"),"cloud-wallet")
             YToggleChip("Pass · IC",pass,{pass=!pass},Modifier.testTag("wallet-pass"))
         }
-        if(list.isEmpty())TripArt("EMPTY",Modifier.fillMaxWidth().height(160.dp))
+        if(list.isEmpty()){
+            TripArt("EMPTY",Modifier.fillMaxWidth().height(124.dp))
+            if(pass)YText(word("还没有周游券或 IC 卡","周遊券・IC カードはありません"))
+            YButton(word("添加票券","チケットを追加"),{show("proof",if(pass)"new-pass" else "")},primary=true)
+        }
         val next=list.firstOrNull{ticketState(it)=="VALID"}
         if(next!=null){
             val booking=p.orders.find{it.id==next.order}
@@ -133,6 +137,38 @@ internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant
     }
 }
 
+@Composable private fun TicketOptions(f:Fields,old:Ticket?){
+    val types=ticketTypes.map{it to ticketName(it)}
+    val states=listOf("CANDIDATE","VALID","USED","VOID","EXPIRED").map{it to statusName(it)}
+    val typeLabel=word("类型","種類")
+    val stateLabel=word("状态","状態")
+    val locked=old!=null && old.type in listOf("PASS","IC")
+    if(LocalConfiguration.current.screenWidthDp<360 || LocalDensity.current.fontScale>1.15f){
+        Column{
+            if(locked)Flag(ticketName(f["type"])) else f.choice("type",typeLabel,types)
+            f.choice("state",stateLabel,states)
+        }
+        return
+    }
+    var opened by rememberSaveable{mutableStateOf("")}
+    @Composable fun trigger(key:String,label:String,value:String){
+        YSelectTrigger(label,opened==key,{opened=if(opened==key)"" else key}){
+            YText(value,14,Modifier.weight(1f),lineHeightMultiplier=1.35f)
+        }
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1.2f)){
+            if(locked)Flag(ticketName(f["type"])) else trigger("type",typeLabel,ticketName(f["type"]))
+        }
+        Column(Modifier.weight(1f)){trigger("state",stateLabel,statusName(f["state"]))}
+    }
+    if(opened.isNotBlank())Column{
+        for((value,label)in if(opened=="type")types else states){
+            YRadioRow(label,f[opened]==value,{f[opened]=value;opened=""})
+        }
+    }
+}
+
 @Composable internal fun PlanUi.TicketForm(id:String){
     val ui=this
     val old=p.tickets.find{it.id==id}
@@ -140,7 +176,7 @@ internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant
     val price=priceFields(q)
     val f=fields{
         this["order"]=old?.order?:id.substringAfter("order:","")
-        this["type"]=old?.type?:"QR";this["name"]=old?.name.orEmpty()
+        this["type"]=old?.type?:if(id=="new-pass")"PASS" else "QR";this["name"]=old?.name.orEmpty()
         this["state"]=old?.state?:"VALID"
         this["url"]=old?.url.orEmpty();this["instructions"]=old?.instructions.orEmpty()
         this["account"]=old?.account.orEmpty()
@@ -173,11 +209,11 @@ internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant
     TravelDraft(travelText(R.string.travel_save_ticket),f.changed() or price.changed(),busy,close){
         TravelGroup{
         f.field("name",word("票名","チケット名"))
-        if(old==null || old.type !in listOf("PASS","IC"))f.choice("type",word("类型","種類"),ticketTypes.map{it to ticketName(it)})
-        else YText(ticketName(old.type))
-        f.choice("state",word("状态","状態"),listOf("CANDIDATE","VALID","USED","VOID","EXPIRED").map{it to statusName(it)})
-        f.choice("order",travelText(R.string.travel_orders),listOf("" to word("独立票券","単独チケット"))+
-            p.orders.filter{it.active || it.id==old?.order}.map{it.id to it.title})
+        TicketOptions(f,old)
+        Column{
+            f.choice("order",travelText(R.string.travel_orders),listOf("" to word("独立票券","単独チケット"))+
+                p.orders.filter{it.active || it.id==old?.order}.map{it.id to it.title})
+        }
         YText(word("持有人","利用者"))
         People(f)
         }
@@ -263,31 +299,89 @@ internal fun PlanUi.ticketState(t:Ticket)=if(t.state=="VALID" && (t.end?.instant
     }
 }
 
+// A single document can back an order and several ticket pages. Read and hash it just once.
+private suspend fun PlanUi.localPages(asset:Asset):Int {
+    asset.text?.let{return if(it.isNotBlank() && !it.trimStart().startsWith("https://",true))1 else 0}
+    val blob=asset.fileId?.let{vm.repository.dao.file(t.bookId,it)}?:return 0
+    return try{
+        val file=vm.repository.mediaFile(blob)
+        if(!file.isFile || file.length()!=blob.size || BackupArchive.sha256(file)!=blob.checksum)0
+        else if(asset.mime=="application/pdf"){
+            ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use{fd->
+                PdfRenderer(fd).use{it.pageCount}
+            }
+        }else{
+            val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            android.graphics.BitmapFactory.decodeFile(file.path,bounds)
+            if(bounds.outWidth>0 && bounds.outHeight>0)1 else 0
+        }
+    }catch(_:java.io.IOException){0}
+    catch(_:SecurityException){0} // Password-protected PDF.
+}
+
 @Composable internal fun PlanUi.Offline(){
-    val ui=this
-    val result by produceState<Map<String,Boolean>?>(null,state,assets){
+    val orders=p.orders.filter{it.active}.sortedBy{it.date}
+    val tickets=p.tickets.sortedBy{ticketTime(it)}
+    val result by produceState<Map<String,Int>?>(null,p,assets){
+        value=null
         value=withContext(Dispatchers.IO){
-            p.tickets.associate{ticket->ticket.id to (ticket.proofs.isNotEmpty() && ticket.proofs.all{proof->
-                val asset=assets.find{it.id==proof.asset}?:return@all false
-                val blob=asset.fileId?.let{vm.repository.dao.file(t.bookId,it)}?:return@all false
-                val file=vm.repository.mediaFile(blob)
-                file.exists() && file.length()==blob.size && BackupArchive.sha256(file)==blob.checksum &&
-                    (asset.mime!="application/pdf" || runCatching{
-                        ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use{fd->PdfRenderer(fd).use{proof.page in 1..it.pageCount}}
-                    }.getOrDefault(false))
-            })}
+            val required=orders.flatMap{it.assets}.toSet()+tickets.flatMap{ticket->ticket.proofs.map{it.asset}}
+            assets.filter{it.id in required}.associate{it.id to localPages(it)}
         }
     }
+    val checking=word("检查中","確認中")
+    val online=travelText(R.string.travel_only_online)
+    @Composable fun availability(count:Int,verified:Int):String=when{
+        count==0->word("无原件","原本なし")
+        result==null->checking
+        verified==count->word("本机已核对 $count 份","端末で $count 件確認済み")
+        else->word("已核对 $verified / $count · 请检查原件或页码","確認済み $verified / $count · 原本・ページを確認")
+    }
     YSheet(travelText(R.string.travel_check_offline),close){
-        p.orders.filter{it.active && it.stay!=null}.forEach{o->
-            YListRow(o.title,note=o.address.ifBlank{place(o.place)?.fields?.address?.opt()?:word("缺地址","住所なし")},onClick={show("book",o.id)})
+        if(orders.isEmpty() && tickets.isEmpty()){
+            TripArt("EMPTY",Modifier.fillMaxWidth().height(108.dp))
+            YText(word("暂无可检查的预订或票券","確認できる予約・チケットはありません"))
+            YActionRow{
+                YButton(word("添加票券","チケットを追加"),{show("proof")})
+                YButton(word("添加预订","予約を追加"),{show("book","TRANSPORT")},primary=true)
+            }
+            return@YSheet
         }
-        p.tickets.sortedBy{ticketTime(it)}.forEach{ticket->
-            YListRow(ticket.name,note=when(result?.get(ticket.id)){
-                true->word("本机原件已核对","端末の原本を確認済み")
-                false->if(ticket.url.isNotBlank())travelText(R.string.travel_only_online)else word("补原件或页码","原本・ページを確認")
-                null->word("检查中","確認中")
-            },onClick={show("proof",ticket.id)})
+        if(orders.isNotEmpty()){
+            TravelSection("01",travelText(R.string.travel_orders)+" · "+orders.size)
+            for(o in orders)key(o.id){
+                val placeId=o.place
+                val current=place(placeId)
+                val fields by produceState<PlaceFields?>(null,placeId,o.revision,current){
+                    value=if(placeId!=null && o.revision!=null && current?.place?.currentRevisionId!=o.revision)
+                        vm.travel.places.revisions(t.bookId,placeId).first().find{it.id==o.revision}?.fields
+                    else current?.fields
+                }
+                val address=o.address.ifBlank{fields?.address.orEmpty()}
+                val linked=tickets.filter{it.order==o.id}
+                val note=buildList{
+                    if(o.stay!=null || placeId!=null || address.isNotBlank()){
+                        add(if(address.isBlank())word("缺地址","住所なし") else address)
+                        add(if(fields?.latE7!=null)word("坐标已保存 · 底图需联网","座標保存済み · 地図はオンライン")
+                            else word("未保存坐标","座標なし"))
+                    }
+                    val verified=o.assets.count{(result?.get(it)?:0)>0}
+                    add(availability(o.assets.size,verified))
+                    if(linked.isNotEmpty())add(word("关联票券 ${linked.size} 张","関連チケット ${linked.size} 枚"))
+                }
+                YListRow(o.title,note=note.joinToString("\n"),onClick={show("order",o.id)})
+            }
+        }
+        if(tickets.isNotEmpty())TravelSection(if(orders.isEmpty())"01" else "02",travelText(R.string.travel_wallet)+" · "+tickets.size)
+        for(ticket in tickets){
+            val verified=ticket.proofs.count{it.page in 1..(result?.get(it.asset)?:0)}
+            val proof=availability(ticket.proofs.size,verified)
+            val status=when{
+                ticket.type=="DYNAMIC"->word("动态码 · ","動的コード · ")+online
+                ticket.proofs.isEmpty() && ticket.url.isNotBlank()->online
+                else->""
+            }
+            YListRow(ticket.name,note=statusName(ticketState(ticket))+" · "+proof,status=status,onClick={show("proof",ticket.id)})
         }
     }
 }

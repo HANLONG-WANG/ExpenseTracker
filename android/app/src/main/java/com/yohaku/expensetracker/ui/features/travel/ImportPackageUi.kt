@@ -20,7 +20,7 @@ import com.yohaku.expensetracker.ui.features.*
 import com.yohaku.expensetracker.ui.theme.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import java.io.File
+import com.yohaku.expensetracker.platform.JourneyTarget
 import java.time.*
 
 @Composable internal fun ImportPackage(vm:AppViewModel,books:List<BookEntity>,initial:FileTarget?,file:IncomingFile,
@@ -53,7 +53,7 @@ import java.time.*
         val known=trips.filter{t->t.tripUuid==m.tripUuid||source.any{it.target==t.tripUuid}}
         val valid=trips.filter{t->t.enabled&&graph?.availableActivities?.any{it.id==t.activityId&&!it.ended}==true}
         val busy by vm.busy.collectAsStateWithLifecycle()
-        var options by remember{mutableStateOf(ImportOptions(b,ImportMode.RESTORE))}
+        var options by remember{mutableStateOf(ImportOptions(b,ImportMode.RESTORE,version=m.activeVersionUid))}
         var review by remember{mutableStateOf<ImportReview?>(null)}
         var owner by remember{mutableStateOf<YDateSelection?>(null)}
         fun update(o:ImportOptions){options=o;review=null}
@@ -62,11 +62,15 @@ import java.time.*
         val installed=imported
         val checked=review
         if(installed!=null){
+            fun openTrip(){
+                done()
+                vm.journeyTarget.value=JourneyTarget(b,installed.activityId,installed.tripUuid,"imported","","")
+            }
             if(forward)TravelComposer(vm,b,installed,FileTarget(b,installed.activityId,kind="PACKAGE",tripUuid=installed.tripUuid),
-                back={forward=false},done=done)
-            else YSheet(word("已导入","読み込み完了"),done){
-                YText(h.name,20,bold=true)
-                YButton(word("完成","完了"),done,Modifier.testTag("trip-import-done"),primary=true)
+                back={forward=false},done=::openTrip)
+            else YSheet(word("已导入","読み込み完了"),::openTrip){
+                YText(graph?.activities?.find{it.id==installed.activityId}?.name?:h.name,20,bold=true)
+                YButton(word("查看旅行","旅を見る"),::openTrip,Modifier.testTag("trip-import-done"),primary=true)
                 YLink(word("交给云端调整行程","クラウドに旅程の調整を依頼"),{forward=true})
             }
         }else if(checked!=null){
@@ -81,15 +85,18 @@ import java.time.*
             }
         }
         else TravelPage(travelText(R.string.travel_package),stop){
+            val work=parsed.versions.entries.single{it.key.uid==options.version}.value
+            val days=work.days
             TravelGroup{
                 YText(h.name,22,bold=true)
-                YText("${h.startDate} — ${h.endDate}   ·   R${m.baseRevision}")
+                YText("${days.first().date} — ${days.last().date}   ·   R${m.baseRevision}")
                 YText("v${m.formatVersion}   /   "+Instant.ofEpochMilli(m.exportedAt).atZone(ZoneId.systemDefault()).toLocalDate()+"  ·  "+android.text.format.Formatter.formatFileSize(context,file.size))
-                FactRow(word("天数","日数"),parsed.work.days.size.toString())
-                FactRow(word("站点","予定"),parsed.work.nodes.count{!it.system}.toString())
-                FactRow(word("预订","予約"),parsed.work.orders.size.toString())
-                FactRow(word("原件","原本"),parsed.assets.size.toString())
-                parsed.assets.forEach{YText(it.name+" · "+android.text.format.Formatter.formatFileSize(context,it.bytes))}
+                val stations=work.nodes.count{!it.system}
+                YText(word("${work.days.size} 天 · $stations 站 · ${work.orders.size} 笔预订 · ${parsed.assets.size} 份原件",
+                    "${work.days.size} 日間 · 予定 $stations 件 · 予約 ${work.orders.size} 件 · 原本 ${parsed.assets.size} 件"))
+                if(parsed.assets.isNotEmpty())Fold(word("原件","原本"),parsed.assets.size){
+                    parsed.assets.forEach{YText(it.name+" · "+android.text.format.Formatter.formatFileSize(context,it.bytes))}
+                }
                 h.places.flatMap{it.fields}.map{it.attribution}.filterNot{it in setOf("USER","OWNER")}.distinct().forEach{YText(it,13)}
             }
             TravelChoice(travelText(R.string.travel_book),b,books.map{it.id to it.name}){b=it}
@@ -99,7 +106,7 @@ import java.time.*
             }
             val current=word("当前行程","現在の旅程")
             TravelChoice(word("版本","版"),options.version,parsed.versions.keys.map{it.uid to it.name.ifBlank{if(it.uid=="work")current else it.reason}}){
-                update(options.copy(version=it))
+                update(options.copy(version=it,attachActivity=null))
             }
             for(t in known.filter{it !in valid}){
                 val activity=graph?.activities?.find{it.id==t.activityId}
@@ -110,25 +117,55 @@ import java.time.*
                 })
             }
             if(known.any{it !in valid}||source.any{it.state=="PURGED"})YButton(word("另存为新旅行","新しい旅として保存"),{
-                update(ImportOptions(b,ImportMode.RESTORE,independent=true))
+                update(ImportOptions(b,ImportMode.RESTORE,version=options.version,independent=true))
             })
             if(source.any{it.state=="PURGED"})YText(word("原旅行已清理，只能独立恢复。","元の旅は削除済みです。新しい旅として復元してください。"))
             if(source.any{it.exportId==m.exportId&&it.state=="APPLIED"&&it.batch().pending.isEmpty()})YText(word("此版本已处理","この版は処理済みです"))
-            val modes=listOf("RESTORE" to word("独立恢复","新しい旅として復元"),"COPY" to word("按新日期复制","日付を変えてコピー"))+
-                if(valid.isEmpty())emptyList()else listOf("MERGE" to word("合并到旅行","旅に統合"),"ALTERNATIVE" to word("另存方案","別プランとして保存"))
-            TravelChoice(word("导入方式","読み込み方法"),options.mode.name,modes){mode->
+            val matches=graph?.availableActivities.orEmpty().filter{it.startDate==days.first().date&&it.endDate==days.last().date}
+            val eligible=matches.filter{a->!a.ended&&trips.none{it.activityId==a.id}}.sortedByDescending{it.name==h.name}
+            val duplicate=matches.filter{it.name==h.name}
+            val link=options.attachActivity
+            val selected=if(link==null)options.mode.name else "ATTACH"
+            val modes=buildList{
+                add("RESTORE" to word("独立恢复","新しい旅として復元"))
+                if(eligible.isNotEmpty())add("ATTACH" to word("关联已有活动","既存のシーンに追加"))
+                add("COPY" to word("按新日期复制","日付を変えてコピー"))
+                if(valid.isNotEmpty()){
+                    add("MERGE" to word("合并到旅行","旅に統合"))
+                    add("ALTERNATIVE" to word("另存方案","別プランとして保存"))
+                }
+            }
+            fun choose(mode:String){
+                if(mode==selected)return
                 val target=if(mode in setOf("MERGE","ALTERNATIVE"))known.singleOrNull{it in valid}?:valid.find{it.tripUuid==initial?.tripUuid} else null
-                update(options.copy(mode=ImportMode.valueOf(mode),target=target,choices=emptyMap(),independent=false))
+                val attach=if(mode=="ATTACH")eligible.first().id else null
+                update(options.copy(mode=if(attach==null)ImportMode.valueOf(mode)else ImportMode.RESTORE,target=target,
+                    choices=emptyMap(),independent=attach!=null,attachActivity=attach,friends=if(attach!=null)emptyMap()else options.friends))
+            }
+            if(duplicate.isNotEmpty())TravelGroup{
+                Flag(word("已有同名、同日期的活动","同名・同期間のシーンがあります"))
+                duplicate.forEach{a->
+                    val kind=if(trips.any{it.activityId==a.id})word("旅行","旅")else word("普通活动","通常のシーン")
+                    FactRow(kind,word("已花 ","支出 ")+TravelPrice(graph!!.activitySpent(a.id),book!!.currency).display())
+                }
+                modes.forEach{(id,label)->YRadioRow(label,selected==id,{choose(id)})}
+                if(selected=="RESTORE")YText(word("将新建旅行，原活动的消费不会带入。","新しい旅を作成します。既存の支出は引き継がれません。"),14)
+            }else TravelChoice(word("导入方式","読み込み方法"),selected,modes,::choose)
+            if(link!=null){
+                TravelChoice(word("目标活动","対象のシーン"),link,eligible.map{a->
+                    a.id to a.name+" · "+TravelPrice(graph!!.activitySpent(a.id),book!!.currency).display()
+                }){update(options.copy(attachActivity=it,friends=emptyMap()))}
+                YText(word("为原活动开启旅行计划，保留预算、消费和朋友往来。","元のシーンに旅を追加し、予算・支出・友達との記録を保持します。"),14)
             }
             val new=options.mode in setOf(ImportMode.COPY,ImportMode.RESTORE)
             if(!new)TravelChoice(word("目标旅行","対象の旅"),options.target?.tripUuid.orEmpty(),valid.map{t->
                 t.tripUuid to graph!!.activities.single{it.id==t.activityId}.name+" · "+t.reviewedStart
             }){key->update(options.copy(target=valid.single{it.tripUuid==key}))}
-            if(options.mode==ImportMode.RESTORE&&source.isNotEmpty())YToggle(word("另建独立旅行","独立した旅を新規作成"),options.independent,{update(options.copy(independent=it))})
+            if(selected=="RESTORE"&&source.isNotEmpty())YToggle(word("另建独立旅行","独立した旅を新規作成"),options.independent,{update(options.copy(independent=it))})
             if(options.mode==ImportMode.COPY){
                 YDateFields(listOf(YDateField("start",word("开始日期","開始日"),options.start,true),
                     YDateField("end",word("结束日期","終了日"),options.end,true)),owner,{owner=it},{id,v->
-                    update(if(id=="start")options.copy(start=v,end=LocalDate.parse(v).plusDays(TravelDates(h.startDate,h.endDate).nights).toString())else options.copy(end=v))
+                    update(if(id=="start")options.copy(start=v,end=LocalDate.parse(v).plusDays(days.size.toLong()-1).toString())else options.copy(end=v))
                 })
                 val c=options.copy
                 Fold(word("复制范围","コピー範囲")){
@@ -144,7 +181,7 @@ import java.time.*
             graph?.let{s->
                 if(h.currency!=s.book.currency){
                     val codes=parsed.versions.values.flatMap{it.costs}.filterNot{it.cancelled}.mapNotNull{it.amount?.currency}.toMutableSet()
-                    if(h.budgetMinor!=null)codes+=h.currency
+                    if(h.budgetMinor!=null&&link==null)codes+=h.currency
                     for(code in codes-s.book.currency){
                         val primary=code==h.currency
                         YField("1 $code → ${s.book.currency}",if(primary)options.rate else options.rates[code].orEmpty(),{
@@ -156,7 +193,7 @@ import java.time.*
                         listOf("" to word("未分类","未分類"))+s.categories.filter{it.kind=="EXPENSE"&&s.categoryEnabled(it.id)}.map{it.id to it.name}){
                         update(options.copy(categories=options.categories+(id to it)))}}
                     h.members.drop(1).forEachIndexed{i,id->TravelChoice(word("同行人","同行者")+" ${i+1}",options.friends[id].orEmpty(),
-                        listOf("" to word("匿名","匿名"))+s.friends.filter{it.active}.map{it.id to it.name}){
+                        listOf("" to word("匿名","匿名"))+s.friends.filter{f->f.active&&(link==null||s.participants.any{it.activityId==link&&it.friendId==f.id})}.map{it.id to it.name}){
                         update(options.copy(friends=options.friends+(id to it)))}}
                     h.places.distinctBy{it.uid}.forEach{v->TravelChoice(v.values().name,options.merchants[v.uid].orEmpty(),
                         listOf("" to word("不关联","関連付けなし"))+s.merchants.map{it.id to it.name}){
@@ -175,6 +212,15 @@ import java.time.*
     val p=review.after.plan
     TravelPage(word("变更预览","変更の確認"),close){
         val total=p.total()
+        review.attach?.let{target->
+            TravelGroup{
+                Flag(word("开启旅行计划","旅を有効にする"))
+                YText(target.activity.name,19,bold=true)
+                YText(target.activity.startDate+" — "+target.activity.endDate)
+                target.activity.budgetMinor?.let{FactRow(word("保留原预算","元の予算を維持"),TravelPrice(it,p.base).display())}
+                FactRow(word("保留已花金额","既存の支出を維持"),TravelPrice(target.spent,p.base).display())
+            }
+        }
         review.create?.activity?.budgetMinor?.let{FactRow(word("新预算","新しい予算"),TravelPrice(it,p.base).display())}
         if(review.options.mode!=ImportMode.LIBRARY)FactRow(word("计划费用","予定費用"),TravelPrice(total.total,p.base).display())
         if(total.missingRate+total.missingPrice>0)FactRow(word("未计入 · 待补价格或汇率","金額・レート未定のため集計外"),(total.missingRate+total.missingPrice).toString())
@@ -232,12 +278,13 @@ import java.time.*
         val text=when{
             action!=null->travelActionLabel(action)+word(" · 我已核实上述事实与变更后果"," · 内容と変更の影響を確認しました")
             review.options.mode==ImportMode.LIBRARY->word("确认加入个人地点库","個人ライブラリに保存する")
+            review.attach!=null->word("保留活动原有记录。导入的计划费用不会自动关联已有消费。","既存の記録は保持され、予定費用は支出と自動で紐付けられません。")
             review.localId==null||review.returnedPackage->word("已核对日期、费用和原件。原付款记录不会带入。导入不会付款或确认预订。",
                 "日付・費用・原本を確認しました。元の支払履歴は引き継がれず、支払いや予約確定も行いません。")
             else->word("已核对日期、费用和原件。导入不会付款或确认预订。","日付・費用・原本を確認。支払いや予約確定は行いません。")
         }
         if(review.nothingSelected)YText(word("没有选中的变更","変更が選択されていません"))
         else YToggle(text,accepted,{accepted=it},Modifier.testTag("trip-import-accept"))
-        SheetDock{YButton(word("确认应用","適用する"),commit,Modifier.testTag("trip-import-apply"),primary=true,enabled=!busy&&accepted&&!review.nothingSelected)}
+        SheetDock{YButton(if(review.attach!=null)word("关联并开启旅行","関連付けて旅を開始")else word("确认应用","適用する"),commit,Modifier.testTag("trip-import-apply"),primary=true,enabled=!busy&&accepted&&!review.nothingSelected)}
     }
 }

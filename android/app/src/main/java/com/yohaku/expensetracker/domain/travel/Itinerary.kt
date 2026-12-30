@@ -3,6 +3,8 @@ package com.yohaku.expensetracker.domain.travel
 import java.time.*
 import kotlinx.serialization.Serializable
 
+enum class TransferTime { KEEP, RECALCULATE, UNSET }
+
 @Serializable data class Itinerary(
     val days:List<DayPlan> = emptyList(), val nodes:List<Stop> = emptyList(),val moves:List<Move> = emptyList(),
     val costs:List<Cost> = emptyList(),val orders:List<Order> = emptyList(),val tickets:List<Ticket> = emptyList(),
@@ -122,30 +124,63 @@ import kotlinx.serialization.Serializable
         }
         return copy(costs=costs.filter{it.target!=target}+listOfNotNull(revised?.copy(target=target,id=old?.id?:revised.id)))
     }
-    fun transfer(ids:Set<String>,date:String,copying:Boolean=false,before:String?=null):Itinerary {
+    // Move only untimed manual links with both endpoints. A dated service must
+    // stay detached until the user has checked the timetable for the new day.
+    internal fun relocate(destinations:Map<String,String>):Itinerary {
+        val targets=destinations.toMutableMap()
+        val edges=moves.map{m->
+            val dest=destinations[m.from]
+            if(dest!=null && dest==destinations[m.to] && m.active && m.order==null &&
+                m.departure==null && m.transit.isEmpty()){
+                targets[m.id]=dest
+                m.copy(date=dest)
+            }else m
+        }
+        return copy(nodes=nodes.map{n->destinations[n.id]?.let{n.copy(date=it)}?:n},
+            moves=edges,costs=costs.map{c->
+                val dest=targets[c.target]
+                if(dest==null || c.committed || c.quote.declared>0 || c.dates.size!=1)c else c.copy(dates=listOf(dest))
+            })
+    }
+
+    fun transfer(ids:Set<String>,date:String,copying:Boolean=false,before:String?=null,
+                 timing:TransferTime=TransferTime.KEEP):Itinerary {
         val from=nodes.filter{it.id in ids}
         require(from.size==ids.size && from.none{it.system || (!copying && locked(it))})
-        val remap=from.associate{it.id to if(copying)it.copied(date) else it.copy(date=date)}
-        var p=if(copying)this else copy(nodes=nodes.filter{it.id !in ids})
+        val remap=from.associate{n->
+            val result=if(copying)n.copied(date) else n.copy(date=date)
+            n.id to if(timing==TransferTime.KEEP)result else result.copy(time=null)
+        }
+        var p=if(copying)this else relocate(from.filter{it.date!=date}.associate{it.id to date})
+            .copy(nodes=nodes.filter{it.id !in ids})
         val list=p.stops(date).toMutableList()
         val index=if(before==null) list.indexOfFirst{it.side=="END"}.takeIf{it>=0}?:list.size
             else list.indexOfFirst{it.id==before}.also{require(it>=0)}
         list.addAll(index,remap.values)
         p=p.replace(date,list)
         if(copying){
-            for(c in costs.filter{it.target in ids && !it.committed}){
-                val target=remap.getValue(c.target).id
-                p=p.price(c.copy(id=newKey(),quote=c.quote.copy(id=newKey(),portions=c.quote.portions.map{
-                    it.copy(id=newKey(),declared=0,paidDate=null,due=null)})),target)
+            fun copyEstimate(c:Cost,target:String){
+                p=p.price(c.copy(id=newKey(),dates=if(c.dates.size==1)listOf(date)else c.dates,
+                    quote=c.quote.copy(id=newKey(),portions=c.quote.portions.map{
+                        it.copy(id=newKey(),declared=0,paidDate=null,due=null)})),target)
             }
-            for(m in moves.filter{it.active && it.from in ids && it.to in ids && it.order==null && it.departure==null}){
+            for(c in costs.filter{it.target in ids && !it.committed})copyEstimate(c,remap.getValue(c.target).id)
+            for(m in moves.filter{it.active && it.from in ids && it.to in ids && it.order==null && it.departure==null && it.transit.isEmpty()}){
                 val new=m.copy(id=newKey(),from=remap.getValue(m.from).id,to=remap.getValue(m.to).id,date=date)
                 p=p.withMove(new)
-                costs.find{it.target==m.id}?.let{c->p=p.price(c.copy(id=newKey(),quote=c.quote.copy(id=newKey(),
-                    portions=c.quote.portions.map{it.copy(id=newKey(),declared=0,paidDate=null,due=null)})),new.id)}
+                costs.find{it.target==m.id}?.let{copyEstimate(it,new.id)}
             }
         }
-        return p.reconcile()
+        p=p.reconcile()
+        if(timing!=TransferTime.RECALCULATE)return p
+        // Pin only times known from the arrival chain, never invent a duration
+        // across a gap, or turn a next-day arrival into an earlier clock time.
+        val transferred=remap.values.mapTo(mutableSetOf()){it.id}
+        val clocks=p.times(date).rows.filter{it.stop.id in transferred}.associate{r->
+            val arrival=r.begin?.atZone(ZoneId.of(r.zone))
+            r.stop.id to arrival?.takeIf{it.toLocalDate().toString()==date}?.let{it.toLocalTime().withSecond(0).withNano(0).toString()}
+        }
+        return p.copy(nodes=p.nodes.map{n->clocks[n.id]?.let{n.copy(time=it,mode="FLEX")}?:n})
     }
     fun reschedule(dates:List<String>,zone:String,shift:Boolean):Itinerary {
         val calendar=dateMap(dates,shift)

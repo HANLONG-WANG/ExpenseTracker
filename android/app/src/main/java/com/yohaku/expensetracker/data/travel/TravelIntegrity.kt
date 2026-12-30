@@ -108,6 +108,7 @@ internal suspend fun YohakuDatabase.verifyTravel() {
     reject("""SELECT 1 FROM travel_place_merchant l LEFT JOIN merchant_locations m ON l.bookId=m.bookId AND l.locationId=m.id
         WHERE (l.locationId IS NOT NULL AND (m.merchantId!=l.merchantId OR l.matchKey!='L:'||l.locationId))
         OR (l.locationId IS NULL AND l.matchKey!='M:'||l.merchantId)""")
+    reject("""SELECT 1 FROM trip_visit WHERE scope!=coalesce(activityId,'')""")
     reject("""SELECT 1 FROM travel_tag WHERE scope!=coalesce(activityId,'') OR kind NOT IN ('TAG','GROUP')""")
     reject("""SELECT 1 FROM travel_asset WHERE (fileId IS NULL)=(text IS NULL) OR
         (kind='COVER' AND (activityId IS NULL OR mime NOT LIKE 'image/%'))""")
@@ -127,7 +128,8 @@ internal suspend fun YohakuDatabase.verifyTravel() {
                     "BACKUP" in f.uses.split(',') && f.attribution.isNotBlank() && f.licenseVersion.isNotBlank())
             }
             for(v in places.visits(book.id,item.place.id).first()){
-                checkZone(v.zoneId)
+                // A personal visit without a city may use the device's fixed UTC offset.
+                if(v.activityId==null && v.cityId==null)java.time.ZoneId.of(v.zoneId) else checkZone(v.zoneId)
                 java.time.LocalDate.parse(v.date)
             }
         }

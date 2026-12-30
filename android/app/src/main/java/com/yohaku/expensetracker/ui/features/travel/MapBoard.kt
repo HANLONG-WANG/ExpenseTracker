@@ -84,7 +84,14 @@ internal class MapSelection {
 @Composable internal fun PlanUi.MapBoard(modifier:Modifier,mini:Boolean=false) {
     val m=map
     val view=if(mini)remember{Viewport()}else m.view
-    LaunchedEffect(date,mini){if(!mini && m.dates.isEmpty() && p.stops(date).none{it.id==m.picked}){view.go(null);m.picked=null;view.focus=null}}
+    LaunchedEffect(date,mini){
+        if(!mini){
+            if(date !in m.dates)m.dates=emptySet()
+            if(m.dates.isEmpty() && p.stops(date).none{it.id==m.picked}){
+                view.go(null);m.picked=null;view.focus=null
+            }
+        }
+    }
     val theme=LocalYohaku.current
     val list=rememberLazyListState()
     val dates=if(mini)setOf(date) else m.dates.ifEmpty{setOf(date)}
@@ -92,7 +99,7 @@ internal class MapSelection {
     val groups=tags.filter{it.kind=="GROUP"}.map{it.label}.distinct()
     val rows=p.days.filter{it.date in dates}.flatMap{p.times(it.date).rows}
     val nodes=rows.map{it.stop}
-    val refs=(nodes.mapNotNull{it.revision}+p.orders.flatMap{it.segments}.mapNotNull{it.destinationRev}).distinct()
+    val refs=remember(p){(p.nodes.mapNotNull{it.revision}+p.orders.flatMap{it.segments}.mapNotNull{it.destinationRev}).distinct()}
     val revisions by produceState<Map<String,PlaceRevision>>(emptyMap(),refs){
         value=refs.chunked(500).flatMap{vm.travel.places.pinned(t.bookId,it)}.associateBy{it.id}
     }
@@ -167,7 +174,7 @@ internal class MapSelection {
         m.picked=n.id
         view.focus=n.id
         select(n.date)
-        location(n)?.let{view.go(it)}
+        view.go(location(n))
     }
     fun line(id:String){
         val n=nodes.find{it.id==id.removePrefix("node:")}?:return
@@ -180,22 +187,48 @@ internal class MapSelection {
             pin.key.startsWith("cost:")->openPoint(money[pin.key.substringAfter(':').toInt()])
             else->{
                 val n=nodes.first{it.id==pin.key.removePrefix("exit:")}
-                go(n);view.focus=pin.key;view.go(pin.at);m.panel="plan";m.fraction=.45f
+                if(mini){
+                    select(n.date)
+                    show("node",n.id)
+                }else{
+                    m.picked=n.id
+                    select(n.date)
+                    view.focus=pin.key
+                    view.go(pin.at)
+                    m.panel="plan"
+                    m.fraction=.45f
+                }
             }
         }
     }
+    val region=if(points.isEmpty() && lines.isEmpty())remember(p,revisions,library,cities,dates){
+        val positions=p.nodes.filterNot{it.skipped}.flatMap{n->
+            listOfNotNull(location(n),if(n.exitPlace!=null)location(n,true) else null)
+        }.distinct()
+        if(positions.isNotEmpty())MapRegion(positions)
+        else destinationRegion(p.days.filter{it.date in dates}.mapNotNull{dayCity(it)}.distinctBy{it.id}.ifEmpty{cities})
+    }else null
     if(mini){
         LaunchedEffect(m.picked){view.focus=m.picked}
-        GeoMap(points,lines,modifier,view,onLine=::line,onPin=::pick)
+        GeoMap(points,lines,modifier,view,onLine=::line,onPin=::pick,region=region)
         return
     }
     LaunchedEffect(view.poi){view.poi?.let{key->view.poi=null;m.near=null;show("search",key)}}
-    var options by remember{mutableStateOf("")}
+    var options by rememberSaveable{mutableStateOf("")}
     fun pin(q:GeoPoint){m.manualPin=false;m.pin=q;show("pin")}
+    fun changeDates(next:Set<String>){
+        m.dates=next.takeIf{it.size>1}.orEmpty()
+        if(date !in next || next.size==1)select(next.minOrNull()!!)
+        m.picked=null
+        view.focus=null
+        view.go(null)
+        m.near=null
+        m.nearRevision=null
+    }
     val active=nodes.find{it.id==m.picked}
     val shown=if(m.panel=="fav")favoritesHere.size else nodes.size
-    LaunchedEffect(m.picked,shown,m.panel){
-        if(active!=null && m.panel=="plan")list.scrollToItem(nodes.indexOf(active))
+    LaunchedEffect(m.picked,shown,m.panel,dates){
+        if(m.panel=="plan" && nodes.isNotEmpty())list.scrollToItem(active?.let(nodes::indexOf)?:0)
     }
     val objects=theme.id=="objects"
     val journal=theme.id=="journal"
@@ -215,7 +248,7 @@ internal class MapSelection {
             if(m.fraction>=.96f)YIconButton("layers",word("图层","レイヤー"),{options="layers"},Modifier.testTag("map-layers"))
         }
         LazyRow(horizontalArrangement=Arrangement.spacedBy(7.dp)){
-            item{YToggleChip(word("全程","全日程"),dates.size==p.days.size,{m.dates=p.days.map{it.date}.toSet();view.go(null)})}
+            item{YToggleChip(word("全程","全日程"),dates.size==p.days.size,{changeDates(p.days.map{it.date}.toSet())})}
             itemsIndexed(p.days){i,d->
                 val chosen=d.date in dates
                 val color=dayColors[i%8]
@@ -227,7 +260,7 @@ internal class MapSelection {
                     else->Modifier.background(if(chosen)theme.soft else Color.Transparent)
                 }
                 Column(Modifier.testTag("map-day-${i+1}").semantics{selected=chosen}.clickable{
-                    m.dates=emptySet();select(d.date);view.go(null)
+                    changeDates(setOf(d.date))
                 }.heightIn(min=44.dp).padding(vertical=3.dp).then(style)) {
                     Row(Modifier.padding(horizontal=8.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
                         Box(Modifier.size(8.dp).background(color,CircleShape).border(1.dp,Color.White,CircleShape))
@@ -241,7 +274,7 @@ internal class MapSelection {
             val total=maxHeight
             val height=total*m.fraction
             if(m.fraction<.96f)Box(Modifier.fillMaxWidth().height(total-height)){
-                GeoMap(points,lines,Modifier.fillMaxSize(),view,controls=true,onHold=::pin,onLine=::line,onPin=::pick)
+                GeoMap(points,lines,Modifier.fillMaxSize(),view,controls=true,onHold=::pin,onLine=::line,onPin=::pick,region=region)
                 val controls=when {
                     journal->Modifier.rotate(2f).shadow(2.dp).background(theme.surface).border(1.dp,theme.line)
                     objects->Modifier
@@ -320,7 +353,9 @@ internal class MapSelection {
                                 }
                                 ListingBadge(vm,t.bookId,n.place)
                                 if(chosen)FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                                    YLink(word("编辑","編集"),{show("node",n.id)})
+                                    YLink(word("详情","詳細"),{show("node",n.id)})
+                                    if(n.kind=="STOP" && n.order==null && p.facts.none{it.node==n.id} && location(n)==null)
+                                        YLink(word("补定位","位置を追加"),{options="coordinates"},Modifier.testTag("map-locate-"+n.id))
                                     n.place?.let{id->YLink(word("地点","場所"),{show("place",id+"/"+n.revision)},Modifier.testTag("map-place-"+n.id))}
                                     if(!p.locked(n))YLink(word("调整顺序","順番を変更"),{options="move"})
                                     YLink(word("添加","追加"),{show("add",n.id)})
@@ -340,7 +375,9 @@ internal class MapSelection {
             }
         }
     }
-    if(options.isNotEmpty())YSheet(when(options){"hotel"->word("回酒店","宿泊先へ");"move"->word("移至此站前","この予定の前へ");else->word("图层","レイヤー")},{options=""}){
+    if(options=="coordinates"){
+        if(active!=null)LocateStop(active){options=""}
+    }else if(options.isNotEmpty())YSheet(when(options){"hotel"->word("回酒店","宿泊先へ");"move"->word("移至此站前","この予定の前へ");else->word("图层","レイヤー")},{options=""}){
         when(options){
             "move"->if(active!=null){
                 p.stops(active.date).filter{it!=active && it.side!="START"}.forEach{n->YListRow(n.title,onClick={
@@ -349,15 +386,23 @@ internal class MapSelection {
                 YLink(word("移至末尾","最後へ"),{options="";propose{p.transfer(setOf(active.id),active.date)}})
             }
             "hotel"->{
-                p.orders.filter{it.active && it.stay!=null && date in it.stay.checkIn.date..it.stay.checkOut.date}.forEach{o->
-                    YListRow(o.title,note=o.address,onClick={options="";show("order",o.id)})
+                val stays=p.orders.filter{it.active && it.stay!=null && date in it.stay.checkIn.date..it.stay.checkOut.date}
+                    .sortedWith(compareBy<Order>{it.stay?.checkOut?.date==date}.thenByDescending{it.confirmed})
+                if(stays.isEmpty()){
+                    YText(label(date)+word(" · 暂无住宿"," · 宿泊先なし"),color=theme.muted)
+                    YButton(word("添加住宿","宿泊先を追加"),{options="";show("book","STAY")},primary=true)
+                }
+                stays.forEach{o->
+                    val stay=requireNotNull(o.stay)
+                    val period=if(stay.checkOut.date==date)word("当日退房","この日にチェックアウト") else word("当晚住宿","この日の宿泊先")
+                    YListRow(o.title,note=listOf(period,o.address).filter{it.isNotBlank()}.joinToString(" · "),onClick={options="";show("order",o.id)})
                     MapActions(vm,Endpoint(o.title,o.place,o.revision),trip=t)
                 }
                 YLink(word("查看预订","予約一覧"),{options="";show("orders")})
             }
             else->{
                 FlowRow{p.days.forEach{d->YToggleChip(label(d.date),d.date in dates,{
-                    m.dates=if(d.date in dates && dates.size>1)dates-d.date else dates+d.date;view.go(null)
+                    changeDates(if(d.date in dates && dates.size>1)dates-d.date else dates+d.date)
                 })}}
                 for((k,name) in listOf("plan" to word("行程地点","予定"),"line" to word("路线 · 实线为路径，虚线为示意","経路 · 実線は経路、破線は概略"),
                     "hotel" to word("住宿","宿泊"),"station" to word("机场与车站","空港・駅"),"free" to word("未安排收藏","未定の場所"),
@@ -375,6 +420,54 @@ internal class MapSelection {
                 if(groups.isNotEmpty())TravelChoice(word("分组","グループ"),m.group,listOf("" to word("全部","すべて"))+groups.map{it to it}){m.group=it}
                 YLink(word("消费地图","支出マップ"),{options="";show("map-cost")})
                 YLink(word("选点","ピンを置く"),{options="";m.manualPin=false;m.pin=view.center?:points.firstOrNull()?.at;show("pin")})
+            }
+        }
+    }
+}
+
+/** Keep edits to the personal library explicit. Updating the trip's pinned revision needs a separate review. */
+@Composable private fun PlanUi.LocateStop(stop:Stop,dismiss:()->Unit){
+    val item=place(s.placeRoot(stop.place))
+    val form=fields(stop.id)
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    fun reviewLocation(saved:Place){
+        dismiss()
+        propose{
+            // Adding a missing location keeps the same stop and any existing hand-entered legs.
+            val moves=if(stop.place!=null)p.moves else p.moves.map{leg->
+                when{
+                    !leg.active || leg.order!=null || leg.transit.isNotEmpty()->leg
+                    leg.from==stop.id && leg.origin==null && stop.exitPlace==null->leg.copy(origin=saved.id)
+                    leg.to==stop.id && leg.destination==null->leg.copy(destination=saved.id)
+                    else->leg
+                }
+            }
+            p.copy(moves=moves,nodes=p.nodes.map{n->
+                if(n.id==stop.id)n.copy(place=saved.id,revision=saved.currentRevisionId) else n
+            })
+        }
+    }
+    ActivityDraftSheet(word("补定位","位置を追加"),form.changed(),busy,dismiss){
+        YText(stop.title,18,bold=true)
+        if(item?.fields?.geo()!=null){
+            YText(item.fields.address.ifBlank{item.fields.name})
+            YButton(word("核对地点库新位置","ライブラリの位置を確認"),{reviewLocation(item.place)},primary=true)
+        }else{
+            if(item==null && !p.locked(stop))YLink(word("关联已有地点","保存済みの場所を選択"),{dismiss();show("edit",stop.id)})
+            form.field("lat",word("自有纬度","自分の緯度"))
+            form.field("lon",word("自有经度","自分の経度"))
+            SheetDock(aboveKeyboard=true){
+                YButton(word("保存到地点库并核对行程","場所を保存して旅程を確認"),{
+                    lateinit var saved:Place
+                    vm.execute({reviewLocation(saved)}){
+                        val (lat,lon)=coordinates(form["lat"],form["lon"])
+                        val old=item?.place
+                        val data=item?.fields?:PlaceFields(stop.title)
+                        val tags=if(old==null)Tags() else Tags.from(vm.travel.places.tags(t.bookId,"").first(),old.id)
+                        val city=if(old==null)dayCity(p.day(stop.date)) else old.cityId?.let{vm.travel.dao.city(t.bookId,it)}
+                        saved=vm.travel.savePlace(t.bookId,old,data.copy(latE7=lat,lngE7=lon),old?.preference?:Preference(),tags,city)
+                    }
+                },primary=true,enabled=!busy && form["lat"].isNotBlank() && form["lon"].isNotBlank())
             }
         }
     }

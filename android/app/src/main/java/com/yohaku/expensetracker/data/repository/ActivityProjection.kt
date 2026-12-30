@@ -22,23 +22,38 @@ fun BookSnapshot.reserveAccountRemaining(reserve:ActivityReserveEntity):Money? {
 }
 fun BookSnapshot.activityHeld(activityId:String)=reserves.filter{it.activityId==activityId}.fold(0L){sum,r->Math.addExact(sum,reserveRemaining(r))}
 fun BookSnapshot.liveTreats(activityId:String)=treats.filter{t->t.activityId==activityId&&t.deletedAt==null&&(t.eventId==null||visibleEvents.any{it.id==t.eventId})}
-fun BookSnapshot.balanceTreats(activityId:String)=liveTreats(activityId).filter { t->
-    val p=source(t)
-    if(p.eventId!=null)confirmedRefunds[p.eventId].orEmpty().sumOf{it.amountMinor}<p.amount
-    else activeReturns(p).sumOf{it.amountMinor}<p.amount
+data class FriendPayment(val source:PaymentSource,val treat:TreatEntity?,val portion:Long)
+data class FriendBalance(val friend:FriendEntity,val iGive:Long,val theyGive:Long,val hasHistory:Boolean) {
+    val difference get()=Math.subtractExact(iGive,theyGive)
 }
-data class FriendBalance(val friend:FriendEntity,val iGive:Long,val theyGive:Long) {val difference get()=Math.subtractExact(iGive,theyGive)}
-fun BookSnapshot.friendBalances(activityId:String):List<FriendBalance> {
-    val sources=liveTreats(activityId).map{source(it)}+sharedPayments.filter{it.activityId==activityId&&it.deletedAt==null&&
-        (it.eventId==null||it.eventId in visibleById)}.map{source(it)}
-    val amounts=sources.associateWith{netParts(it)}
-    val ids=participants.filter{it.activityId==activityId}.map{it.friendId}+
-        sources.flatMap{p->p.parts.mapNotNull{it.friendId}+listOfNotNull(p.payer.takeIf{id->friends.any{it.id==id}})}
-    return ids.distinct().map{id->
-        FriendBalance(friends.first{it.id==id},
-            amounts.filterKeys{it.payer=="ME"}.values.sumOf{v->v.filter{it.friendId==id}.sumOf{it.base}},
-            amounts.filterKeys{it.payer==id}.values.sumOf{v->v.filter{it.party=="ME"}.sumOf{it.base}})
+
+/** Keep shared travel payments and ordinary treats in the same pair history. A
+ * fully refunded payment leaves only the payer in netParts, so adds no row. */
+fun BookSnapshot.friendHistory(activityId:String):Map<String,List<FriendPayment>> {
+    val histories=linkedMapOf<String,MutableList<FriendPayment>>()
+    fun history(id:String)=histories.getOrPut(id){mutableListOf()}
+    participants.filter{it.activityId==activityId}.forEach{history(it.friendId)}
+    fun include(payment:PaymentSource,treat:TreatEntity?) {
+        // Preserve membership even when a third friend paid for the group.
+        payment.parts.mapNotNull{it.friendId}.forEach{history(it)}
+        if(payment.payer!="ME"&&friends.any{it.id==payment.payer})history(payment.payer)
+        for(part in netParts(payment)) {
+            val friend=when {
+                payment.payer=="ME"->part.friendId
+                part.party=="ME"&&payment.payer in histories->payment.payer
+                else->null
+            }?:continue
+            history(friend).add(FriendPayment(payment,treat,part.base))
+        }
     }
+    liveTreats(activityId).forEach{include(source(it),it)}
+    sharedPayments.filter{it.activityId==activityId&&it.deletedAt==null&&(it.eventId==null||it.eventId in visibleById)}
+        .forEach{include(source(it),null)}
+    return histories
+}
+fun BookSnapshot.friendBalances(activityId:String):List<FriendBalance> = friendHistory(activityId).map{(id,history)->
+    val (mine,theirs)=history.partition{it.source.payer=="ME"}
+    FriendBalance(friends.first{it.id==id},mine.sumOf{it.portion},theirs.sumOf{it.portion},history.isNotEmpty())
 }
 
 data class FriendBalanceChange(val activityName:String,val friendName:String,val before:Long,val after:Long)

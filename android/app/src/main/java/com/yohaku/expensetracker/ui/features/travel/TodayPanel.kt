@@ -43,7 +43,8 @@ private data class DestinationRequest(val trip:Trip?,val today:Today?,val event:
 private suspend fun TravelRepository.resolve(q:JourneyTarget,current:String,app:com.yohaku.expensetracker.YohakuApplication):DestinationRequest?=db.withTransaction {
     if(q.epoch!=null && q.epoch!=app.travelEpoch())return@withTransaction null
     if(q.page=="life")return@withTransaction DestinationRequest(null,null,null)
-    if(q.page!="alert"&&q.book!=current)return@withTransaction null
+    val imported=q.page=="imported"&&q.epoch==null
+    if(!imported&&q.page!="alert"&&q.book!=current)return@withTransaction null
     val book=ledger.dao.book(q.book)?:return@withTransaction null
     if(!book.initialized||book.archived||book.deletedAt!=null||ledger.dao.features(q.book)?.activityMode!=true)return@withTransaction null
     val trip=dao.trip(q.book,q.activity)?:return@withTransaction null
@@ -52,6 +53,7 @@ private suspend fun TravelRepository.resolve(q:JourneyTarget,current:String,app:
     val p=readWork(trip)
     val now=ledger.clock.instant()
     val today=p.today(now,trip.defaultZone)
+    if(imported)return@withTransaction DestinationRequest(trip,today,null)
     if(today.phase==Phase.RETURNED)return@withTransaction null
     if(q.page=="alert"){
         val prep=dao.preparation(q.book,q.activity)?.read()?:return@withTransaction null
@@ -126,7 +128,7 @@ private suspend fun TravelRepository.resolve(q:JourneyTarget,current:String,app:
         dismiss()
         plan.select(today.day.date)
         when(q.page){
-            "overview"->plan.tab("overview")
+            "overview","imported"->plan.tab("overview")
             "plan"->plan.tab("plan")
             "tickets"->{
                 val current=plan.p.today(vm.repository.clock.instant(),trip.defaultZone)
@@ -149,30 +151,47 @@ private fun AppViewModel.launchToday(t:Trip,today:Today,page:String){
 @Composable private fun shortTime(row:Timed)=listOfNotNull(row.begin?.clockAt(row.zone),row.move?.mode?.let{m->moveModes().find{it.first==m}?.second?:m},
     row.move?.ride?.let{word("$it 分","$it 分")},row.move?.meters?.let{travelLength(it.toLong())},row.stop.minutes?.let{word("停留 $it 分","滞在 $it 分")}).joinToString(" · ")
 @Composable private fun NextRow(vm:AppViewModel,t:Trip,d:Today){
-    d.pending.firstOrNull()?.let{pending->
-        YListRow(pending.stop.title,note=word("待确认","未確認")+" · "+shortTime(pending),onClick={vm.launchToday(t,d,"overview")})
-    }
     val row=d.upcoming.firstOrNull()
-    YListRow(row?.stop?.title?:word("当日安排","今日の予定"),note=row?.let{shortTime(it)}?:d.day.date,onClick={vm.launchToday(t,d,"plan")})
-    if(row!=null)MapActions(vm,Endpoint(row.stop.title,row.stop.place,row.stop.revision),trip=t)
+    val time=row?.let{shortTime(it)}.orEmpty()
+    val note=if(row==null)d.day.date else listOf(word("下一站","次の予定"),time).filter{it.isNotEmpty()}.joinToString(" · ")
+    YListRow(row?.stop?.title?:word("当日安排","今日の予定"),note=note,onClick={vm.launchToday(t,d,"plan")})
+    if(row!=null && row.stop.geographic)MapActions(vm,Endpoint(row.stop.title,row.stop.place,row.stop.revision),trip=t)
+    if(d.pending.isNotEmpty())YLink(word("待确认","未確認")+" · "+d.pending.size,{vm.launchToday(t,d,"overview")},arrow=true)
 }
-@Composable private fun ActivityBalance(s:BookSnapshot,t:Trip){
-    val a=s.activities.single{it.id==t.activityId}
-    val base=com.yohaku.expensetracker.domain.model.Currency.valueOf(s.book.currency)
-    a.budgetMinor?.let{FactRow(word("按实付剩余","支払基準の残額"),com.yohaku.expensetracker.domain.model.Money(base,it-s.activitySpent(t.activityId)).display())}
+@Composable private fun SpendingStrip(figures:List<Pair<String,String>>){
+    val theme=LocalYohaku.current
+    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(18.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        figures.forEach{(label,value)->
+            Column {
+                YText(label,12,color=theme.muted,lineHeightMultiplier=1.4f)
+                YText(value,16,number=true,bold=theme.id=="objects",color=theme.accent,lineHeightMultiplier=1.4f)
+            }
+        }
+    }
 }
 @Composable internal fun LifeTrip(s:BookSnapshot,vm:AppViewModel,t:Trip){
-    val plan by produceState<Itinerary?>(null,t){value=vm.travel.readWork(t)}
+    val plan by key(t.tripUuid){produceState<Itinerary?>(null,t){value=vm.travel.readWork(t)}}
     val p=plan?:return
     val today=p.today(journeyNow(vm),t.defaultZone)
     if(today.phase==Phase.TODAY){
         NextRow(vm,t,today)
         val spend=s.activityExpenses(t.activityId).filter{it.date==today.day.date}.sumOf{s.netExpense(it)}
         val base=com.yohaku.expensetracker.domain.model.Currency.valueOf(s.book.currency)
-        ActivityBalance(s,t)
-        FactRow(word("当日实付","今日の支払い"),com.yohaku.expensetracker.domain.model.Money(base,spend).display())
+        val budget=s.activities.single{it.id==t.activityId}.budgetMinor
+        SpendingStrip(listOfNotNull(
+            word("当日实付","今日の支払い") to com.yohaku.expensetracker.domain.model.Money(base,spend).display(),
+            budget?.let{word("按实付剩余","支払基準の残額") to com.yohaku.expensetracker.domain.model.Money(base,it-s.activitySpent(t.activityId)).display()}
+        ))
         YLink(word("记一笔","記録"),{vm.launchToday(t,today,"entry")})
-    }else YText(word("已排 ${p.nodes.count{!it.system}} 项 · ${p.orders.count{it.active}} 笔预订","予定 ${p.nodes.count{!it.system}} 件 · 予約 ${p.orders.count{it.active}} 件"))
+    }else {
+        val stops=p.nodes.count{!it.system}
+        val orders=p.orders.count{it.active}
+        val summary=listOfNotNull(
+            if(stops>0)word("已排 $stops 项","予定 $stops 件") else null,
+            if(orders>0)word("$orders 笔预订","予約 $orders 件") else null
+        )
+        if(summary.isNotEmpty())YText(summary.joinToString(" · "),LocalYohaku.current.type.label,color=LocalYohaku.current.muted)
+    }
 }
 @Composable internal fun TripHomeCard(s:BookSnapshot,vm:AppViewModel,trips:List<Trip>,record:(String,String)->Unit) {
     if(s.features?.activityMode!=true)return
@@ -209,56 +228,72 @@ private fun AppViewModel.launchToday(t:Trip,today:Today,page:String){
     }
 }
 @Composable internal fun PlanUi.TodayPanel(){
-    val d=p.today(journeyNow(vm),t.defaultZone,selected=date)
+    val instant=journeyNow(vm)
+    val today=p.today(instant,t.defaultZone)
+    val d=if(today.day.date==date)today else p.today(instant,t.defaultZone,selected=date)
+    val upcoming=d.upcoming
     val city=dayCity(day)
-    val forecast=cityForecast(city,date)
-    val sunset=remember(city,date){city?.daySun(date)?.set?.plusSeconds(30)?.toInstant()?.clockAt(city.zoneId)}
-    Column(Modifier.testTag("trip-overview"),verticalArrangement=Arrangement.spacedBy(6.dp)){
+    val summary=totals()
+    val opening=state.accounts.openings.find{it.date==date&&it.basis==t.budgetBasis}
+    Column(Modifier.testTag("trip-overview"),verticalArrangement=Arrangement.spacedBy(8.dp)){
         TravelSection("D${d.number}/${p.days.size}",date+" · "+(city?.displayName()?:day.zone))
-        YLink(travelText(R.string.travel_weather)+(sunset?.let{word(" · 日落 "," · 日没 ")+it}?:""),{show("weather")})
-        forecast?.let{f->
-            val status=if(f.expires.isBefore(Instant.ofEpochMilli(now)))word("旧预报","前回の予報")else "Open-Meteo"
-            YText("${f.low?:"—"}° / ${f.high?:"—"}° · "+word("降水","降水")+" ${f.rain?:"—"}% · $status · "+f.fetched.clockAt(city!!.zoneId))
+        if(today.day.date!=date)YActionChip(word("回到今天","今日に戻る"),false,{select(today.day.date)})
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            YActionChip(word("当天行程","今日の旅程"),false,{tab("plan")})
+            YActionChip(if(d.ticket==null)travelText(R.string.travel_wallet) else word("下一张票","次のチケット"),false,
+                {d.ticket?.let{show("ticket",it.id)}?:show("tickets")})
+            d.hotel?.let{o->YActionChip(word("回酒店","宿へ戻る"),false,{show("hotel",o.id)})}
+            YActionChip(word("记一笔","記録"),false,{entry()})
         }
+        SpendingStrip(listOfNotNull(
+            word("当日消费","当日の支出") to cash(totals(day=date).spent),
+            opening?.takeIf{summary.free!=null}?.let{word("当日可花","当日の目安") to cash(summary.today(it))},
+            word("旅行可用","旅の残額") to cash(summary.free)
+        ))
+        listOfNotNull(d.current,upcoming.firstOrNull()).forEach{VisitCard(it,d)}
+        DayWeather(day,details=true)
         MapBoard(Modifier.fillMaxWidth().height(156.dp),true)
-        YLink(word("当日路线","今日のルート"),{tab("map")})
-        val upcoming=d.upcoming
-        for(row in d.pending+listOfNotNull(d.current,upcoming.firstOrNull())){
-            val n=row.stop
-            TravelGroup{
-                Flag(if(row in d.pending)word("待确认","未確認")else if(row!=d.current)word("下一站","次の予定")else if(d.confirmed)word("已到达","到着済み")else word("预计正在停留","滞在中の見込み"))
-                YListRow(n.title,note=shortTime(row),onClick={show("node",n.id)})
-                if(n.geographic)MapActions(vm,Endpoint(n.title,n.place,n.revision),trip=t)
-                if(date==Instant.ofEpochMilli(now).atZone(ZoneId.of(row.zone)).toLocalDate().toString()){
-                    YButton(if(d.confirmed&&row==d.current)word("已离开","出発した")else word("已到达","到着した"),{mark(row)},Modifier.testTag("today-arrive-"+n.id),primary=true)
-                }
-                if(row in d.pending){
-                    YLink(word("补填实际时间","実際の時刻を記録"),{show("node",n.id)})
-                    SkipVisit(n)
-                    YLink(word("重排余程","残りを調整"),{show("optimize","rest")})
-                }
-                TicketLink(n)
-            }
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(16.dp)){
+            YLink(word("当日路线","今日のルート"),{tab("map")})
+            YLink(word("附近","周辺"),{map.searchAfter=upcoming.firstOrNull()?.stop?.id;show("search")})
+            YLink(word("临时加点","予定を追加"),{show("add",upcoming.firstOrNull()?.stop?.id.orEmpty())})
+            if(available.size>1)YLink(word("朋友付的","友達が支払い"),{show("share")})
         }
         val fixed=upcoming.find{it.stop.fixed}
         (upcoming.drop(1).take(3)+listOfNotNull(fixed?.takeIf{it!=upcoming.firstOrNull()})).distinct().forEach{r->
             YListRow(r.stop.title,value=r.begin?.clockAt(r.zone).orEmpty(),note=if(r.stop.fixed)word("固定","固定")else "",onClick={show("node",r.stop.id)})
         }
-        FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            YLink(word("当天行程","今日の旅程"),{tab("plan")})
-            YLink(word("下一张票","次のチケット"),{d.ticket?.let{show("ticket",it.id)}?:show("tickets")})
-            YLink(word("附近","周辺"),{map.searchAfter=upcoming.firstOrNull()?.stop?.id;show("search")})
-            d.hotel?.let{o->YLink(word("回酒店","宿へ戻る"),{show("hotel",o.id)})}
-            YLink(word("临时加点","予定を追加"),{show("add",upcoming.firstOrNull()?.stop?.id.orEmpty())})
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(16.dp)){
             YLink(word("重排余程","残りを調整"),{show("optimize","rest")})
             YLink(word("雨天方案","雨天プラン"),{show("alt")})
-            YLink(word("记入本活动","このシーンに記録"),{entry()})
-            if(available.size>1)YLink(word("朋友付的","友達が支払い"),{show("share")})
         }
-        val opening=state.accounts.openings.find{it.date==date&&it.basis==t.budgetBasis}
-        if(opening!=null&&totals().free!=null)FactRow(word("今天可花","今日の目安"),cash(totals().today(opening)))
-        FactRow(word("当日消费","当日の支出"),cash(totals(day=date).spent))
-        FactRow(word("旅行可用","旅の残額"),cash(totals().free))
+        if(d.pending.isNotEmpty()){
+            TravelSection(d.pending.size.toString(),word("待确认到访","未確認の訪問"))
+            d.pending.forEach{VisitCard(it,d)}
+        }
+    }
+}
+@Composable private fun PlanUi.VisitCard(row:Timed,d:Today){
+    val n=row.stop
+    val pending=row in d.pending
+    val leaving=d.confirmed && row==d.current
+    TravelGroup{
+        if(!pending)Flag(when{
+            row!=d.current->word("下一站","次の予定")
+            leaving->word("已到达","到着済み")
+            else->word("预计正在停留","滞在中の見込み")
+        })
+        YListRow(n.title,note=shortTime(row),onClick={show("node",n.id)})
+        if(n.geographic)MapActions(vm,Endpoint(n.title,n.place,n.revision),trip=t)
+        if(date==Instant.ofEpochMilli(now).atZone(ZoneId.of(row.zone)).toLocalDate().toString()){
+            YButton(if(leaving)word("已离开","出発した")else word("已到达","到着した"),{mark(row)},
+                Modifier.testTag("today-arrive-"+n.id),primary=true)
+        }
+        if(pending)FlowRow(horizontalArrangement=Arrangement.spacedBy(14.dp)){
+            YLink(word("补填实际时间","実際の時刻を記録"),{show("node",n.id)})
+            SkipVisit(n)
+        }
+        TicketLink(n)
     }
 }
 /** A visit can be skipped without moving a fixed stop or cancelling its booking. */
@@ -303,29 +338,4 @@ private fun PlanUi.mark(row:Timed){
         }
         YLink(word("重排余程","残りを調整"),{apply(draft,true)})
     }
-}
-@Composable internal fun PlanUi.PhasePanel(a:ActivityEntity,end:()->Unit){
-    val now=journeyNow(vm)
-    val d=p.today(now,t.defaultZone,a.ended)
-    val totals=totals()
-    if(d.phase==Phase.BEFORE){
-        BeforeTasks(now)
-        p.orders.filter{!it.confirmed&&it.state!="CANCELLED"}.forEach{o->YListRow(o.title,value=statusName(o.state),onClick={show("order",o.id)})}
-        p.days.forEach{day->
-            val issue=p.times(day.date).issues.firstOrNull{it.code in listOf(Problem.NO_ROOM,Problem.OVERLAP,Problem.LATE,Problem.MISSED)}
-            if(issue!=null)YListRow(label(day.date),note=problem(issue),onClick={select(day.date);tab("plan")})
-        }
-        YListRow(word("预计总额","合計見込み"),value=cash(totals.total),onClick={tab("fees")})
-    }
-    if(d.phase in listOf(Phase.RETURNED,Phase.BEFORE)){
-        p.costs.filter{it.amount!=null}.forEach{c->
-            val fee=p.orders.find{it.id==c.target}?.cancelFee?.minor?:0L
-            val balance=s.orderBalance(t.activityId,c,state.accounts,fee)
-            if(balance.dueBack>0||balance.pending>0)YListRow(c.title,note=returnLabel(c).orEmpty(),value=c.amount!!.copy(minor=maxOf(balance.pending,balance.dueBack)).display(),onClick={show("cost",c.id)})
-        }
-        if(totals.due>0)YListRow(word("待付","未払い"),value=cash(totals.due),onClick={show("costs")})
-        if(totals.unassigned!=0L||totals.declared!=0L||totals.disputed.isNotEmpty())YListRow(word("未关联与待核","未連携・要確認"),value=cash(totals.unassigned+totals.declared),onClick={tab("fees")})
-    }
-    if(d.phase==Phase.RETURNED)YLink(word("结束活动","シーンを終了"),end,danger=true)
-    if(d.phase==Phase.ENDED||d.phase==Phase.RETURNED||now.atZone(ZoneId.of(p.days.last().zone)).toLocalDate().toString()==t.reviewedEnd)ReviewLinks()
 }

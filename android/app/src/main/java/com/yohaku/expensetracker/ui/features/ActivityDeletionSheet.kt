@@ -28,13 +28,20 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
         val rules=value.before.recurrences.count{it.activityId==a.id&&it.active}
         // A trip already inside the monthly budget moves to everyday spending without changing any month.
         val recounted=value.months.any{(before,after)->before.spentMinor!=after.spentMinor}
+        val records=value.records
+        val trash=listOfNotNull(
+            records.trashedExpenses.takeIf{it>0}?.let{word("消费 $it 笔","支出 $it 件")},
+            records.trashedTreats.takeIf{it>0}?.let{word("互请与分摊 $it 笔","ごちそう・分担 $it 件")}
+        )
         ConsequenceList(listOfNotNull(
             value.trip?.let{word("隐藏旅行并保留资料，恢复后可查看","旅を非表示にし、資料は復元後に確認できます")},
             value.recordCount.takeIf{it>0}?.let{if(recounted)word("$it 笔消费归入日常，并计入各月预算","支出 $it 件を日常に移し、各月の予算に含めます")else word("$it 笔消费归入日常","支出 $it 件を日常に移します")},
+            value.treatCount.takeIf{it>0}?.let{word("$it 笔互请与分摊保留在本活动","ごちそう・分担 $it 件はこのシーンに残ります")},
             value.releasedMinor.takeIf{it>0}?.let{word("释放预留 ","確保を解放 ")+money(it)},
             listOfNotNull(rules.takeIf{it>0}?.let{word("停止 $it 条固定支出","固定費 $it 件を停止")},value.cancelledCount.takeIf{it>0}?.let{word("取消 $it 笔待付","支払予定 $it 件を取消")}).takeIf{it.isNotEmpty()}?.joinToString(word("，","、")),
-            word("可以恢复活动；预留和固定支出不会一起恢复","シーンは復元できますが、確保と固定費は一緒に戻りません")
+            word("活动可恢复，预留和固定支出不会一起恢复","シーンは復元できますが、確保と固定費は一緒に戻りません")
         ))
+        if(trash.isNotEmpty())RecordFacts(listOf(word("仍为已删除","削除済みのまま") to trash.joinToString(" · ")),audit=true)
         if(value.draftConverted)YText(word("没保存的那笔记录会改为日常，并清除活动、预留、固定支出和互请选择","未保存の記録は日常に変わり、シーン・確保・固定費・ごちそうの選択が消えます"),LocalYohaku.current.type.body,Modifier.testTag("activity-deletion-draft"),color=LocalYohaku.current.warm)
         val months=value.budgetMonths
         val added=months.sumOf{(before,after)->after.spentMinor-before.spentMinor}
@@ -51,8 +58,7 @@ import com.yohaku.expensetracker.ui.haptics.Haptic
             }
             if(change!=null)RecordFacts(listOf(change),audit=true)
         }
-        val kept=listOfNotNull(value.templateCount.takeIf{it>0}?.let{word("改为日常的模板","日常に変わるテンプレート") to it.toString()},value.treatCount.takeIf{it>0}?.let{word("保留的互请","残るごちそう") to it.toString()})
-        if(kept.isNotEmpty())RecordFacts(kept,audit=true)
+        if(value.templateCount>0)RecordFacts(listOf(word("改为日常的模板","日常に変わるテンプレート") to value.templateCount.toString()),audit=true)
         if(months.isNotEmpty())YDisclosure(word("各月预算变化","各月の予算の変化"),monthsOpen,{monthsOpen=!monthsOpen},summary=word("${months.size} 个月","${months.size} か月"),toggleTag="activity-deletion-months") {
             months.forEach{(before,after)->
                 YText(trendLabel(before.month),LocalYohaku.current.type.body)

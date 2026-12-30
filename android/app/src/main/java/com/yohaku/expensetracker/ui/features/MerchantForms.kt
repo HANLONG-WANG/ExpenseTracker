@@ -36,9 +36,10 @@ private data class RecordedPlaceChoice(val keep:Boolean=true,val name:String,val
     }
 }
 
-@Composable internal fun MerchantEditor(s:BookSnapshot,old:MerchantEntity?,initialName:String,vm:AppViewModel,onDismiss:()->Unit,onMerged:(String)->Unit) {
+@Composable internal fun MerchantEditor(s:BookSnapshot,old:MerchantEntity?,initialName:String,vm:AppViewModel,onDismiss:()->Unit,
+    draftName:String=initialName,onMerged:(String)->Unit) {
     val t=LocalYohaku.current
-    var name by rememberSaveable{mutableStateOf(old?.name?:initialName)}
+    var name by rememberSaveable{mutableStateOf(old?.name?:draftName)}
     var note by rememberSaveable{mutableStateOf(old?.note.orEmpty())}
     var active by rememberSaveable{mutableStateOf(old?.active?:true)}
     GuardFormChanges(name,note,active)

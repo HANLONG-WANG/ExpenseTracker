@@ -33,15 +33,15 @@ internal val settingsSaver=Saver<TripSettings,String>(save={Json.encodeToString(
     if(open)choices.forEach{(key,text)->YRadioRow(text,value==key,{change(key);open=false})}
 }
 
-@Composable internal fun ZonePicker(zone:String,onSelect:(String)->Unit) {
-    var open by rememberSaveable{mutableStateOf(false)}
-    var query by rememberSaveable{mutableStateOf("")}
-    YSelectTrigger(word("当地时区","現地の時間帯"),open,{open=!open}){YText(zone)}
-    if(open) {
-        YField(word("查找时区","時間帯を検索"),query,{query=it},placeholder="Asia/Tokyo")
-        val zones=remember(query) { (listOf("Asia/Tokyo","Asia/Bangkok","Asia/Singapore","Asia/Shanghai")+
-            ZoneId.getAvailableZoneIds().sorted()).distinct().filter{it.contains(query.trim(),true)}.take(16) }
-        zones.forEach { id->YRadioRow(id,id==zone,{onSelect(id);open=false;query=""}) }
+@Composable internal fun CityPointSheet(vm:AppViewModel,c:City,dismiss:()->Unit) {
+    var x by rememberSaveable{mutableStateOf("")}
+    var y by rememberSaveable{mutableStateOf("")}
+    GuardFormChanges(x,y)
+    YSheet(c.displayName(),dismiss){
+        YField(word("自有纬度","自分の緯度"),x,{x=it})
+        YField(word("自有经度","自分の経度"),y,{y=it})
+        YButton(word("保存到城市库","都市に保存"),{vm.execute(dismiss){vm.travel.saveCity(c.withPoint(coordinates(x,y)))}},
+            primary=true,enabled=x.isNotBlank()&&y.isNotBlank())
     }
 }
 
@@ -58,32 +58,51 @@ internal val settingsSaver=Saver<TripSettings,String>(save={Json.encodeToString(
     GuardFormChanges(country,region,tz,lat,lon)
     YSheet(travelText(R.string.travel_city),dismiss) {
         YField(word("城市","都市"),name,{name=it},inputTag="city-name")
-        val directory=remember(cities,b){(cities+Cities.catalog(b)).distinctBy{it.id}}
-        directory.filter{it.id !in except && it.matches(name)}.take(10).forEach { c->
-            YListRow(c.displayName(),Modifier.testTag("city-"+c.id),note=c.subtitle(),onClick={add(c)},leading={c.sourceInfo()},
-                trailing=if(c.source=="USER"&&c.latE7==null)({YLink(word("补坐标","座標を追加"),{pointCity=c.id})})else null)
-        }
-        cities.find{it.id==pointCity}?.let{c->
-            var x by rememberSaveable{mutableStateOf("")}
-            var y by rememberSaveable{mutableStateOf("")}
-            GuardFormChanges(x,y)
-            YSheet(c.name,{pointCity=null}){
-                YField(word("自有纬度","自分の緯度"),x,{x=it})
-                YField(word("自有经度","自分の経度"),y,{y=it})
-                YButton(word("保存到城市库","都市に保存"),{vm.execute({pointCity=null}){vm.travel.saveCity(c.withPoint(coordinates(x,y)))}},
-                    primary=true,enabled=x.isNotBlank()&&y.isNotBlank())
+        val directory=remember(cities,b){cityOptions(b,cities)}
+        val matches=directory.filter{group->group.none{it.id in except} && group.any{it.matches(name)}}
+        var limit by remember(name){mutableIntStateOf(10)}
+        val results=matches.take(limit)
+        val sources=results.flatten().filter{!it.attribution.isNullOrBlank()&&it.attribution!="USER"}
+        if(sources.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                YText(word("城市库","都市一覧"),LocalYohaku.current.type.label,Modifier.weight(1f))
+                YInfo(word("城市资料来源","都市情報の出典"),sources.map{
+                    it.displayName()+" · "+it.attribution+" · "+it.coordVersion+" · "+it.zoneId
+                }.joinToString("\n"))
             }
         }
-        YField(word("国家或地区","国・地域"),country,{country=it})
-        YField(word("行政区","都道府県・州"),region,{region=it})
-        ZonePicker(tz){tz=it}
-        CoordinatesForm(lat,lon,{lat=it},{lon=it})
-        if(error)ActivityFieldError(word("请核对城市、国家或地区和坐标","都市・国や地域・座標を確認してください"))
-        YButton(word("使用手填城市","入力した都市を使う"),{
-            val point=runCatching{coordinates(lat,lon)}.getOrNull()
-            error=name.isBlank()||country.isBlank()||point==null
-            if(!error && point!=null)add(City(b,name=name.trim(),country=country.trim(),region=region.trim(),zoneId=tz).withPoint(point))
-        },primary=true)
+        YList {
+            results.forEach { group->
+                val c=group.first()
+                var expanded by rememberSaveable(c.id){mutableStateOf(false)}
+                YListRow(c.displayName(),Modifier.testTag("city-"+c.id),note=c.subtitle(),onClick={add(c)},
+                    trailing=when {
+                        group.size>1 -> ({YLink(word("来源","出典"),{expanded=!expanded})})
+                        c.source=="USER"&&c.latE7==null -> ({YLink(word("补坐标","座標を追加"),{pointCity=c.id})})
+                        else -> null
+                    })
+                if(expanded) group.forEach{variant->
+                    val source=if(variant.source=="USER")word("手填","手入力") else variant.source
+                    YListRow(variant.name+" · "+source,note=variant.subtitle(),onClick={add(variant)},
+                        trailing=if(variant.source=="USER"&&variant.latE7==null)({YLink(word("补坐标","座標を追加"),{pointCity=variant.id})})else null)
+                }
+            }
+        }
+        if(matches.size>limit)YLink(word("更多城市","その他の都市"),{limit+=10})
+        cities.find{it.id==pointCity}?.let{c->CityPointSheet(vm,c){pointCity=null}}
+        var manual by rememberSaveable{mutableStateOf(false)}
+        YDisclosure(word("手填城市","都市を手入力"),manual,{manual=!manual},toggleTag="city-manual"){
+            YField(word("国家或地区","国・地域"),country,{country=it})
+            YField(word("行政区","都道府県・州"),region,{region=it})
+            ZonePicker(tz){tz=it}
+            CoordinatesForm(lat,lon,{lat=it},{lon=it})
+            if(error)ActivityFieldError(word("请核对城市、国家或地区和坐标","都市・国や地域・座標を確認してください"))
+            YButton(word("使用手填城市","入力した都市を使う"),{
+                val point=runCatching{coordinates(lat,lon)}.getOrNull()
+                error=name.isBlank()||country.isBlank()||point==null
+                if(!error && point!=null)add(City(b,name=name.trim(),country=country.trim(),region=region.trim(),zoneId=tz).withPoint(point))
+            },primary=true)
+        }
     }
 }
 internal fun City.matches(query:String)=listOf(name,aliases,country,region).any{it.contains(query.trim(),true)}
@@ -116,12 +135,10 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
     }
 }
 
-@Composable internal fun TripFields(s:BookSnapshot,vm:AppViewModel,v:TripSettings,details:TripDetails?=null,change:(TripSettings)->Unit) {
+@Composable internal fun TripFields(s:BookSnapshot,vm:AppViewModel,v:TripSettings,details:TripDetails?=null,starting:String?=null,change:(TripSettings)->Unit) {
     var adding by rememberSaveable{mutableStateOf(false)}
     val friends=v.friends.orEmpty()
     val people=1+v.guests+friends.size
-    var participants by rememberSaveable{mutableStateOf(false)}
-    val t=LocalYohaku.current
     YList {
         v.cities.forEachIndexed{index,c->
             YListRow(c.displayName(),note=c.subtitle(),leading={c.sourceInfo()},arrow=false,
@@ -136,7 +153,16 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
         change(v.copy(cities=v.cities+city,cover=if(v.cities.isEmpty()&&v.cover=="ART"&&city.country=="TH")"FLIGHT" else v.cover,zone=if(v.cities.isEmpty())city.zoneId else v.zone))
         adding=false
     }
-    ZonePicker(v.zone){change(v.copy(zone=it))}
+    TravelOptions(starting!=null,starting,v.zone,people){
+        TripPreferences(s,v,details,starting,change)
+    }
+}
+
+@Composable private fun TripPreferences(s:BookSnapshot,v:TripSettings,details:TripDetails?,starting:String?,change:(TripSettings)->Unit) {
+    val friends=v.friends.orEmpty()
+    val people=1+v.guests+friends.size
+    var participants by rememberSaveable{mutableStateOf(false)}
+    ZonePicker(v.zone,starting?:details?.trip?.reviewedStart){change(v.copy(zone=it))}
     YDisclosure(travelText(R.string.travel_party),participants,{participants=!participants},summary=word("含本人 $people 人","自分を含め $people 人"),toggleTag="trip-party") {
         YActionRow {
             YButton(word("减一人","1人減らす"), {change(v.copy(guests=v.guests-1))},enabled=v.guests>0)
@@ -169,8 +195,7 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
         }
     }
     TravelChoice(travelText(R.string.travel_basis),v.basis,listOf("PAID","MINE","GROUP").map{it to basisName(it)}){change(v.copy(basis=it))}
-    YText(word("当前费用按本人实付显示","現在の費用表示は自分の支払額です"),t.type.label,color=t.muted)
-    TravelChoice(word("封面","カバー"),v.cover,listOf("ART" to word("雪景","雪景色"),"FLIGHT" to word("飞行","空の旅"),"CITY" to word("城市","街並み"))+if(details?.trip?.coverKind=="PHOTO")listOf("PHOTO" to word("本人照片","自分の写真"))else emptyList()){change(v.copy(cover=it))}
+    TripCoverChoice(v.cover,details?.trip?.coverKind=="PHOTO"){change(v.copy(cover=it))}
     var advanced by rememberSaveable{mutableStateOf(false)}
     YDisclosure(word("每日安排偏好","日程の初期設定"),advanced,{advanced=!advanced}) {
         TravelChoice(word("默认交通","主な移動手段"),v.mode,listOf("TRANSIT" to word("公共交通","公共交通機関"),
@@ -253,7 +278,26 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
         val old=value.current
         if(action!=TripAction.SAVE&&old!=null){
             val prep by produceState<Preparation?>(null,old.trip){this.value=travel.dao.preparation(a.bookId,a.id)?.read()}
-            YText(word("停用旅行提醒，撤下桌面组件内容。清单 ${prep?.items?.size?:0} 项。","旅の通知を止め、ウィジェットの内容を非表示にします。リスト ${prep?.items?.size?:0} 件。"))
+            if(purge){
+                val h=value.holdings
+                val exclusive=h.assets.mapNotNull{it.fileId}.distinct().size-h.shared.size
+                YText(word("永久清除 ${old.days.size} 天的旅行资料，无法撤销。","${old.days.size} 日分の旅の資料を完全に削除します。元に戻せません。"),
+                    LocalYohaku.current.type.section,color=LocalYohaku.current.danger)
+                ConsequenceList(listOf(
+                    word("行程、估价、预订、票券、版本、旅行设置、同行名册和预算口径。","旅程、見積もり、予約、チケット、版、旅の設定、同行者名簿、予算基準。"),
+                    word("清单、提醒、旅行导入和办理资料。","リスト、通知、旅の読み込み・依頼資料。"),
+                    word("${h.favorites} 项收藏、${h.visits} 次到访、${h.assets.size} 份资料和 $exclusive 份独占文件。",
+                        "お気に入り ${h.favorites} 件、訪問 ${h.visits} 件、資料 ${h.assets.size} 件と専用ファイル $exclusive 件。")))
+                ThemeAuditPanel(word("仍然保留","残るもの")){
+                    YText(word("活动、预算、预留、流水、退款、朋友往来、个人库、账本模板和 ${h.shared.size} 份共用文件。",
+                        "シーン、予算、確保、明細、返金、友達とのやり取り、個人ライブラリ、帳簿のテンプレート、共有ファイル ${h.shared.size} 件。"))
+                    YText(word("不会取消外部预订，也不会撤回已发出的文件、外部副本和备份。",
+                        "予約元の予約は取り消しません。送信済みファイル、外部コピー、バックアップは回収されません。"))
+                }
+            }else YText(word("撤下首页旅行卡，回到普通活动。旅行资料与所选口径保留，不会取消订单。",
+                "ホームから旅を外し、通常のシーンに戻します。資料と予算基準は保持し、予約は取り消しません。"))
+            YText(word("停用旅行提醒，撤下桌面组件内容。","旅の通知を止め、ウィジェットの内容を非表示にします。"))
+            prep?.let{YText(word("清单 ${it.items.size} 项","リスト ${it.items.size} 件"))}
             if(links.isNotEmpty()){
                 YText(word("仅移除勾选的日历事件，未选事件保留。外部改动需要先核对。","選択した予定のみ端末から削除します。外部の変更は先に確認してください。"))
                 for(link in links){
@@ -261,8 +305,6 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
                     YToggle(name,link in removed,{removed=if(it)removed+link else removed-link})
                 }
             }
-            if(purge)YText(word("永久删除清单、提醒、旅行导入和办理资料，保留账本模板。已发出的文件和外部副本不会撤回。",
-                "リスト、通知、旅の読み込み・依頼資料を完全に削除し、帳簿のテンプレートは残します。送信済みのファイルや外部コピーは回収されません。"))
         }
         if(value.datesChanged&&old!=null)YText("${old.trip.reviewedStart} – ${old.trip.reviewedEnd} →")
         YText("${a.startDate} – ${a.endDate}",number=true)
@@ -271,15 +313,21 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
         val settings=value.settings?:old!!.settings()
         if(value.datesChanged && old!=null)ScheduleImpact(vm,old.trip,a.startDate,a.endDate,settings.shift)
         if(settings.restart)YText(word("新出发时刻将另存对照版。原到访、已用票和旧版本保留。","次の出発時に新しい版を保存します。訪問・使用済みチケット・旧版は保持します。"))
-        RecordFacts(listOfNotNull(
+        val facts=listOfNotNull(
             travelText(R.string.travel_basis) to basisName(settings.basis),
-            basisName("PAID") to Money(currency,value.spent).display(),
+            word("已付金额（本人）","自分の支払済み金額") to Money(currency,value.spent).display(),
             a.budgetMinor?.let{word("按实付剩余","支払基準の残額") to Money(currency,it-value.spent).display()},
             word("同行人数","人数") to (1+settings.guests+settings.friends.orEmpty().size).toString(),
             settings.cities.takeIf{it.isNotEmpty()}?.let{word("目的地","目的地") to it.map{c->c.displayName()}.joinToString(" · ")}
-        ),audit=true)
-        when(action){
-            TripAction.SAVE->if(settings.claims.isEmpty()){
+        )
+        if(action!=TripAction.SAVE){
+            var detailsOpen by rememberSaveable{mutableStateOf(false)}
+            YDisclosure(word("旅行信息","旅の情報"),detailsOpen,{detailsOpen=!detailsOpen}){
+                RecordFacts(facts,audit=true)
+            }
+        }else{
+            RecordFacts(facts,audit=true)
+            if(settings.claims.isEmpty()){
                 YText(word("保留原流水、往来和默认记账选择","明細・やり取り・記録先の設定を維持します"))
             }else{
                 val rows=value.before.paymentSources(a.id)
@@ -296,19 +344,13 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
                 YText(word("余款扣除原有份额。匿名时的付款和分摊不计入朋友往来。",
                     "残金は元の負担分を差し引きます。匿名時の支払いと分担は友達との精算に含めません。"))
             }
-            TripAction.CLOSE->YText(word("撤下首页旅行卡，回到普通活动。旅行资料与所选口径保留，不会取消订单。","ホームから旅を外し、通常のシーンに戻します。資料と予算基準は保持し、予約は取り消しません。"))
-            TripAction.PURGE->ConsequenceList(listOf(
-                word("永久删除行程、估价、预订、票券和版本。不会取消外部预订。","旅程・見積もり・予約・チケット・版を完全に削除します。予約元の予約は取り消しません。"),
-                with(value.holdings){
-                    val exclusive=assets.mapNotNull{it.fileId}.distinct().size-shared.size
-                    word("移除 $favorites 项收藏、$visits 次到访、${assets.size} 份资料。独占文件 $exclusive 份，共用文件保留 ${shared.size} 份。",
-                        "お気に入り $favorites 件、訪問 $visits 件、資料 ${assets.size} 件を削除。専用ファイル $exclusive 件を削除し、共有 ${shared.size} 件を保持します。")
-                },
-                word("永久清除 ${old!!.days.size} 天的资料、旅行设置、同行名册和预算口径，无法撤销。","${old.days.size} 日分の資料・旅の設定・同行者名簿・予算基準を完全に削除します。元に戻せません。"),
-                word("活动、预算、预留、流水、退款、朋友往来、个人库和共享文件保留。","シーン・予算・確保・明細・返金・友達とのやり取り・個人ライブラリ・共有ファイルは残ります。"),
-                word("外部副本和备份不会删除，订单不会取消。","外部のコピーやバックアップは残り、予約は取り消されません。")))
         }
-        YButton(if(purge&&!final)word("继续清理","削除へ進む")else if(action==TripAction.SAVE)word("保存","保存")else title,{
+        val confirm=when{
+            purge&&!final->word("继续清理","削除へ進む")
+            action==TripAction.SAVE&&old?.trip?.enabled==true->word("保存旅行设置","旅の設定を保存")
+            else->title
+        }
+        YButton(confirm,{
             if(purge&&!final)final=true else vm.execute(onSuccess=close){
                 val rows=removed.associateWith{link->
                     val row=calendar.preview(old!!.trip,link.calendar,link.key,null)
@@ -324,21 +366,6 @@ internal fun City.withPoint(point:Pair<Int?,Int?>):City {
 }
 
 internal val LocalTravelDay=compositionLocalOf<String?>{null}
-internal val LocalSelectTravelDay=compositionLocalOf<(String?)->Unit>{{}}
-
-@Composable internal fun TravelDaySelector(a:ActivityEntity) {
-    val day=LocalTravelDay.current
-    val select=LocalSelectTravelDay.current
-    var owner by remember{mutableStateOf<YDateSelection?>(null)}
-    val dates=TravelDates(a.startDate,a.endDate)
-    if(day==null)YLink(word("指定资料日期","資料の日付を指定"),{select(a.startDate)})
-    else {
-        YDateFields(listOf(YDateField("trip-day","Day "+dates.number(LocalDate.parse(day)),day,true,dates.start..dates.end)),
-            owner,{owner=it},{_,date->select(date)})
-        YLink(word("不指定日期","日付を指定しない"),{select(null)})
-    }
-}
-
 @Composable internal fun ScheduleImpact(vm:AppViewModel,t:Trip,start:String,end:String,shift:Boolean){
     val impact by produceState<Pair<Itinerary,Itinerary>?>(null,t,start,end,shift){
         value=vm.travel.scheduleImpact(t,start,end,shift)

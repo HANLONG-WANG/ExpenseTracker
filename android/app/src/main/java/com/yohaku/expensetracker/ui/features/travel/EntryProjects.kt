@@ -34,7 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     val source="E:"+e.id
     ui.state.accounts.assigned(source).forEach{l->
         val cost=ui.projects.find{it.id==l.costId}?:return@forEach
-        YListRow(cost.title,value=TravelPrice(l.orderMinor,l.orderCurrency).display(),onClick={ui.show("cost",l.costId)})
+        YListRow(ui.p.projectLabel(cost),value=TravelPrice(l.orderMinor,l.orderCurrency).display(),onClick={ui.show("cost",l.costId)})
     }
     if(ui.available.size>1&&s.treats.none{it.eventId==e.id})
         YLink(word("同行人分摊","同行者と分担"),{ui.show("bill",source)})
@@ -75,7 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         if(links.size>1){
             val choice=d.refundChoice?:RefundChoice("AUTO")
             YSelect(word("退款项目","返金項目"),choice.target,listOf(null to word("按份额","比例配分"))+links.map{link->
-                link.portionId as String? to (costs.find{it.id==link.costId}?.title.orEmpty()+" · "+TravelPrice(link.originalMinor,d.originalCurrency!!.name).display())
+                link.portionId as String? to (costs.find{it.id==link.costId}?.let{plan.projectLabel(it)}.orEmpty()+" · "+TravelPrice(link.originalMinor,d.originalCurrency!!.name).display())
             },{change(d.copy(refundChoice=choice.copy(target=it)))})
         }
         return
@@ -105,7 +105,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         val unit=amount?.currency?:d.originalCurrency?:Currency.valueOf(s.book.currency)
         charge.lines.forEach{part->
             val item=items.find{it.second.id==part.portion}
-            YStatusLine(item?.first?.title?:word("项目已变更","項目が変更されました"),word("解除","解除"),{update(charge.lines-part)})
+            YStatusLine(item?.first?.let{plan.projectLabel(it)}?:word("项目已变更","項目が変更されました"),word("解除","解除"),{update(charge.lines-part)})
             val code=item?.first?.amount?.currency?:return@forEach
             val f=fields(part.portion,unit.name,code,editing=false){
                 this["paid"]=Money(unit,part.original).decimal.toPlainString()
@@ -130,7 +130,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         }
         if(amount!=null)FactRow(word("未分配","未配分"),amount.copy(minor=amount.minor-charge.lines.sumOf{it.original}).display())
     }else if(line!=null){
-        YStatusLine(selected?.title?:word("项目已变更","項目が変更されました"),word("解除","解除"),{change(d.copy(travelPayment=null))})
+        YStatusLine(selected?.let{plan.projectLabel(it)}?:word("项目已变更","項目が変更されました"),word("解除","解除"),{change(d.copy(travelPayment=null))})
         if(selected==null)return
         val code=selected.amount!!.currency
         val part=selected.quote.portions.single{it.id==line.portion}
@@ -159,7 +159,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         val matches=options.filter{(c,_,_)->nodes.any{it.id==c.target||it.order==c.target}}
         if(options.isNotEmpty())YSelect(if(matches.isEmpty())word("旅行项目","旅の項目")else word("关联今日行程","今日の旅程を関連付け"),"",
             listOf("" to word("暂不关联","関連付けなし"))+(matches+options).distinct().map{(c,v,left)->
-                v.id to (c.title+" · "+c.amount!!.copy(minor=left).display())
+                v.id to (plan.projectLabel(c)+" · "+c.amount!!.copy(minor=left).display())
             },{id->options.find{it.second.id==id}?.let{(_,v,left)->
                 change(d.copy(travelPayment=PaymentRequest(trip.tripUuid,trip.activityId,trip.revision,listOf(MatchLine(v.id,left,left)),followShares=!d.treatEnabled)))
             }})
@@ -181,7 +181,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             YToggle(word("使用项目预留","項目の確保を使用"),line.useReserve,{update(listOf(line.copy(useReserve=it)))})
         val options=items.filter{(_,v,_)->charge.lines.none{it.portion==v.id}}
         if(options.isNotEmpty())YSelect(word("合付其他项目","他の項目もまとめて支払う"),"",
-            listOf("" to word("选择项目","項目を選択"))+options.map{(c,v,n)->v.id to (c.title+" · "+c.amount!!.copy(minor=n).display())},
+            listOf("" to word("选择项目","項目を選択"))+options.map{(c,v,n)->v.id to (plan.projectLabel(c)+" · "+c.amount!!.copy(minor=n).display())},
             {id->options.find{it.second.id==id}?.let{(_,v,n)->
                 val lines=charge.lines.map{l->
                     val prior=items.find{it.second.id==l.portion}

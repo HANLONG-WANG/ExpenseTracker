@@ -10,9 +10,45 @@ import java.time.YearMonth
 /** Historical membership remains readable; deleted scenes contribute to daily spending. */
 fun BookSnapshot.currentActivityId(eventId:String):String?=activityByEvent[eventId]?.takeIf{id->activities.any{it.id==id&&it.deletedAt==null}}
 val BookSnapshot.availableActivities get()=activities.filter{it.deletedAt==null}
+
+/** A refund adjusts its original purchase. A split attached to that purchase follows it into trash. */
+internal data class ActivityRecordCounts(
+    val expenses:Int,
+    val trashedExpenses:Int,
+    val treats:Int,
+    val trashedTreats:Int,
+    val outsideExpenses:Int,
+    val outsideFriendPayments:Int
+) {
+    val hasOutsidePayments get()=outsideExpenses>0 || outsideFriendPayments>0
+}
+
+internal fun BookSnapshot.activityRecordCounts(a:ActivityEntity):ActivityRecordCounts {
+    val dates=a.startDate..a.endDate
+    val purchases=events.filter{it.kind==EntryKind.EXPENSE.name && activityByEvent[it.id]==a.id}
+    val trashedExpenses=purchases.count{it.deletedAt!=null}
+    var active=0
+    var trashed=0
+    var outsideFriends=0
+    fun countSplit(eventId:String?,deletedAt:Long?,date:String) {
+        if(deletedAt!=null || eventId!=null && eventId !in visibleById)trashed++
+        else {
+            active++
+            if(eventId==null && date !in dates)outsideFriends++
+        }
+    }
+    for(t in treats)if(t.activityId==a.id)countSplit(t.eventId,t.deletedAt,t.date)
+    for(p in sharedPayments)if(p.activityId==a.id)countSplit(p.eventId,p.deletedAt,p.date)
+    return ActivityRecordCounts(purchases.size-trashedExpenses,trashedExpenses,active,trashed,
+        purchases.count{it.deletedAt==null && it.date !in dates},outsideFriends)
+}
+
 class ActivityDeletionReview internal constructor(internal val before:BookSnapshot,internal val after:BookSnapshot,val activity:ActivityEntity,
-    val recordCount:Int,val treatCount:Int,val releasedMinor:Long,val cancelledCount:Int,val draftConverted:Boolean,
+    val releasedMinor:Long,val cancelledCount:Int,val draftConverted:Boolean,
     val months:List<Pair<BudgetProjection,BudgetProjection>>,val categoryBudgets:List<CategoryProjectionChange>,val trip:Trip?) {
+    internal val records=before.activityRecordCounts(activity)
+    val recordCount get()=records.expenses
+    val treatCount get()=records.treats
     val templateCount get()=before.templates.count{it.activityId==activity.id}
     /** Months whose budget moves at all: spending, planned payments or reserved money. The money held across every month is not a month's own figure. */
     val budgetMonths get()=months.filter{(before,after)->before.copy(fundReserveMinor=0)!=after.copy(fundReserveMinor=0)}
@@ -33,7 +69,7 @@ suspend fun LedgerRepository.previewActivityDeletion(bookId:String,activityId:St
         draft=if(converted)s.draft!!.copy(activityId=null,travelPayment=null,reserveId=null,reserveAmount="",occurrenceId=null,treatEnabled=false,treatFriends=emptyList(),treatWeights=emptyMap())else s.draft)
     val months=(s.events.filter{it.id in events}.map{it.date.take(7)}+s.reserves.filter{it.activityId==a.id}.map{it.date.take(7)}+
         s.occurrences.filter{it.activityId==a.id}.map{it.scheduledDate.take(7)}+YearMonth.now(clock).toString()).distinct().sorted()
-    ActivityDeletionReview(s,next,a,s.events.count{it.id in events},s.treats.count{it.activityId==a.id}+s.sharedPayments.count{it.activityId==a.id&&it.deletedAt==null},s.activityHeld(a.id),s.pendingOccurrences().count{it.activityId==a.id},converted,
+    ActivityDeletionReview(s,next,a,s.activityHeld(a.id),pendingIds.size,converted,
         months.map{s.budgetProjection(it) to next.budgetProjection(it)},s.categories.flatMap{c->months.mapNotNull{m->
             val before=s.budgetProjection(m,c.id);val after=next.budgetProjection(m,c.id)
             if(before.limitMinor!=null&&before!=after)CategoryProjectionChange(c.id,m,before,after)else null

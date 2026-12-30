@@ -74,11 +74,10 @@ import kotlinx.coroutines.flow.flowOf
 }
 
 @Composable internal fun PlaceCard(vm:AppViewModel,index:Int,item:PlaceItem,pref:Preference,city:City?,
-    tags:List<PlaceTag>,photo:Asset?,visited:Boolean,multi:Boolean,selected:Boolean,included:Boolean,open:()->Unit) {
+    tags:List<PlaceTag>,photo:Asset?,visited:Boolean,multi:Boolean,selected:Boolean,included:Boolean,featured:Boolean,open:()->Unit) {
     val t=LocalYohaku.current
     val journal=t.id=="journal"
     val objects=t.id=="objects"
-    val feature=!journal&&!objects&&index==0
     val frame=when {
         journal->Modifier.rotate(if(index%2==0)-1.4f else 1.3f).shadow(2.dp).background(t.surface).padding(8.dp)
         objects->Modifier.shadow(3.dp,RoundedCornerShape(20.dp)).background(t.surface).border(1.dp,t.line,RoundedCornerShape(20.dp)).padding(8.dp)
@@ -92,7 +91,9 @@ import kotlinx.coroutines.flow.flowOf
         .clickable(enabled=!included,role=if(multi)Role.Checkbox else Role.Button,onClick=open)) {
         Column(frame,verticalArrangement=Arrangement.spacedBy(6.dp)){
             Box {
-                PlaceImage(vm,photo,fields.category,Modifier.fillMaxWidth().aspectRatio(if(feature)2.0f else if(objects)1.28f else 1.45f),feature)
+                val image=if(photo!=null)Modifier.aspectRatio(if(featured)2.0f else if(objects)1.28f else 1.45f)
+                    else Modifier.height(when{journal->72.dp;objects->64.dp;else->52.dp})
+                PlaceImage(vm,photo,fields.category,Modifier.fillMaxWidth().then(image),featured && photo!=null)
                 if(!journal&&!objects)YText((index+1).toString().padStart(2,'0'),13,
                     Modifier.background(t.ink).padding(horizontal=7.dp,vertical=3.dp),color=t.surface,number=true)
                 if(multi||pref.liked)Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(27.dp)
@@ -107,7 +108,7 @@ import kotlinx.coroutines.flow.flowOf
                 else->Modifier
             }
             Column(inset,verticalArrangement=Arrangement.spacedBy(5.dp)){
-                YText(fields.name,if(feature)t.type.section else t.type.body+1,bold=!journal,lineHeightMultiplier=1.4f,maxLines=3,overflow=TextOverflow.Ellipsis)
+                YText(fields.name,if(featured)t.type.section else t.type.body+1,bold=!journal,lineHeightMultiplier=1.4f,maxLines=3,overflow=TextOverflow.Ellipsis)
                 ListingBadge(vm,item.place.bookId,item.place.id)
                 val sub=listOfNotNull(city?.displayName(),fields.category.ifBlank{null},if(visited)word("去过","訪問済み")else null)
                 if(sub.isNotEmpty())YText(sub.joinToString(" · "),t.type.label,color=t.muted)
@@ -137,7 +138,7 @@ import kotlinx.coroutines.flow.flowOf
 }
 
 @Composable internal fun PlaceHero(vm:AppViewModel,item:PlaceItem,trip:Trip?,city:City?,
-    version:PlaceRevision,versions:List<PlaceRevision>,sources:List<FieldSource>,insertAfter:String?=null){
+    version:PlaceRevision,versions:List<PlaceRevision>,sources:List<FieldSource>,insertAfter:String?=null,visit:@Composable ()->Unit){
     val (p,f)=item
     val t=LocalYohaku.current
     val personal by remember(p.id){vm.travel.places.assets(p.bookId,null)}.collectAsStateWithLifecycle(emptyList())
@@ -156,8 +157,7 @@ import kotlinx.coroutines.flow.flowOf
     }.distinctBy{it.fileId}
     var preview by remember{mutableStateOf<FileBlobEntity?>(null)}
     @Composable fun pictures(){
-        if(photos.isEmpty())PlaceImage(vm,null,f.category,Modifier.fillMaxWidth().height(142.dp),true)
-        else LazyRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
+        if(photos.isNotEmpty())LazyRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
             items(photos,key={it.uid}){photo->
                 Column(Modifier.fillParentMaxWidth()){
                 val label=word("查看照片","写真を見る")
@@ -178,13 +178,22 @@ import kotlinx.coroutines.flow.flowOf
     when(t.id){
         "journal"->Box(Modifier.padding(top=7.dp)){
             Column(Modifier.rotate(-.7f).shadow(2.dp).background(t.surface).padding(11.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                title();pictures()
+                if(photos.isNotEmpty()){title();pictures()}
+                else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    Column(Modifier.weight(1f)){title()}
+                    PlaceImage(vm,null,f.category,Modifier.size(54.dp))
+                }
             }
             Tape(Modifier.align(Alignment.TopEnd).offset(x=(-9).dp,y=(-6).dp))
         }
         "objects"->Column(Modifier.shadow(4.dp,RoundedCornerShape(24.dp)).background(t.surface).padding(10.dp),
             verticalArrangement=Arrangement.spacedBy(9.dp)){
-            pictures();Column(Modifier.padding(horizontal=6.dp)){title()}
+            if(photos.isNotEmpty()){
+                pictures();Column(Modifier.padding(horizontal=6.dp)){title()}
+            }else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                PlaceImage(vm,null,f.category,Modifier.size(62.dp))
+                Column(Modifier.weight(1f)){title()}
+            }
         }
         else->{
             pictures()
@@ -194,6 +203,7 @@ import kotlinx.coroutines.flow.flowOf
             }
         }
     }
+    visit()
     var nearby by remember{mutableStateOf(false)}
     MapActions(vm,Endpoint(f.name,version.placeId,version.id),trip=trip){
         PlaceAction("place-nearby","search",word("搜附近","周辺"),f.geo()!=null){nearby=true}
@@ -215,7 +225,12 @@ import kotlinx.coroutines.flow.flowOf
         planner.map.searchAfter=insertAfter;planner.show("insert",p.id)
     },Modifier.testTag("place-to-plan"),primary=true)
     if(f.address.isNotBlank())YText(f.address,t.type.body)
-    if(f.latE7!=null)YText(coord(f.latE7)+", "+coord(f.lngE7),t.type.label,color=t.muted)
+    if(f.latE7!=null){
+        var coordinates by rememberSaveable(version.id){mutableStateOf(false)}
+        YDisclosure(word("坐标","座標"),coordinates,{coordinates=!coordinates}){
+            YText(coord(f.latE7)+", "+coord(f.lngE7),t.type.label,color=t.muted)
+        }
+    }
     if(f.hours.isNotBlank() && sources.any{it.fieldPath=="hours" && it.origin=="GOOGLE_PLACES"})PlaceHours(f.hours,true)
     else YText(word("营业时间","営業時間")+" · "+f.hours.ifBlank{word("待查","未確認")})
     if(f.closed.isNotBlank())YText(word("休息日","休業日")+" · "+f.closed)
@@ -293,7 +308,9 @@ import kotlinx.coroutines.flow.flowOf
         "remove"->DangerSheet(word("移出 ${chosen.size} 个地点？","${chosen.size} 件の場所を外しますか？"),
             if(trip==null)word("地点移入归档，保留旅行收藏、到访和原件。","場所をアーカイブします。旅のお気に入り・訪問・原本は残ります。")
             else word("移除本次收藏、分组和偏好，保留个人库和到访。","今回のお気に入り・グループ・設定を削除し、個人ライブラリと訪問を残します。"),
-            close){vm.execute(done){vm.travel.organize(b,trip,chosen,Tags(),remove=true)}}
+            close,if(trip==null)word("归档地点","アーカイブ")else word("移出收藏","お気に入りから外す")){
+                vm.execute(done){vm.travel.organize(b,trip,chosen,Tags(),remove=true)}
+            }
     }
 }
 

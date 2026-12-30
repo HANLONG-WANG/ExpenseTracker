@@ -106,3 +106,8 @@ fun timeline(day:DayPlan,stops:List<Stop>,moves:List<Move>,actual:List<Actual> =
     if(walkLimit!=null && walking>walkLimit)all+=Issue(Problem.WALK,"",walking-walkLimit)
     return Timeline(rows,ride,distance,walking,missingDistance,all)
 }
+
+// An unknown connecting leg clears the ETA chain. The specified clocks on
+// either side can still prove an inversion, even when no lateness was computed.
+fun Timeline.clockConflicts()=rows.filter{!it.stop.skipped && it.begin!=null}
+    .zipWithNext().filter{(a,b)->a.begin!! > b.begin!!}

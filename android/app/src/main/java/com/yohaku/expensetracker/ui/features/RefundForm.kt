@@ -152,6 +152,7 @@ import com.yohaku.expensetracker.ui.theme.*
             }
         }
         ThemeAuditPanel(e.merchant.ifBlank{if(e.kind==EntryKind.TRANSFER.name)word("账户转账","口座振替")else word("这一笔","この一筆")}) {
+            ReviewedCardPayment(review.snapshot,e)
             val transfer=review.change.transfer
             if(transfer!=null) {
                 TransferFacts(review.snapshot,e,transfer,review.change.components,review.change.settlement.expectedMoney())

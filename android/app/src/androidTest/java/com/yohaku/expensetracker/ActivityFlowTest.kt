@@ -76,6 +76,35 @@ class ActivityFlowTest {
     private fun imeVisible()=android.view.inspector.WindowInspector.getGlobalWindowViews().any{view->
         androidx.core.view.ViewCompat.getRootWindowInsets(view)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true
     }
+    @Test fun featuredActivityKeepsDefaultDestinationAndShowsRefundedNet() {
+        val (book,selected,event)=runBlocking {
+            val book=repo.createBook("生活",Currency.JPY,startDate="2026-10-01")
+            repo.updateBook(repo.dao.book(book)!!.copy(initialized=true))
+            repo.setActivityMode(book,true)
+            val current=repo.saveActivity(book,"秋季","2026-10-01","2026-10-31",null)
+            val selected=repo.saveActivity(book,"冬季","2026-12-01","2026-12-31",null)
+            val account=repo.saveAccount(book,"银行",AccountType.BANK,Currency.JPY,Money(Currency.JPY,10000),"2026-10-01")
+            val category=repo.saveCategory(book,"交通",EntryKind.EXPENSE,null)
+            val event=repo.saveEntry(book,EntryDraft(accountId=account,categoryId=category,activityId=selected,amount="303",date="2026-10-13"))
+            val refund=Money(Currency.JPY,3)
+            repo.saveRefund(book,RefundInput(event,refund,account,refund,refund,"2026-10-14",true))
+            repo.setActivityMode(book,true,current)
+            vm.preferences.select(book)
+            Triple(book,selected,event)
+        }
+        ui.waitUntil(10000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==book&&!vm.busy.value}
+        ui.runOnIdle{vm.navigate("life")}
+        ui.press("life-pin")
+        ui.press("life-pin-$selected")
+        ui.waitUntil(10000){!vm.busy.value&&ui.onAllNodesWithTag("life-pin-auto").fetchSemanticsNodes().isEmpty()}
+        assertEquals(selected,runBlocking{vm.preferences.featuredActivity(book).first()})
+        val snapshot=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
+        assertEquals(snapshot.availableActivities.single{it.name=="秋季"}.id,snapshot.features?.activeActivityId)
+        ui.press("activity-open-$selected")
+        ui.waitUntil(10000){ui.onAllNodesWithTag("event-$event").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithTag("event-$event").assertTextContains("−¥300").assertTextContains("已退 ¥3",substring=true)
+    }
+
     @Test fun advancePaymentAndGlobalEntryKeepTheirOwnDestination() {
         for((theme,language) in testLooks(this)) {
             val (book,trip,hotel)=runBlocking {

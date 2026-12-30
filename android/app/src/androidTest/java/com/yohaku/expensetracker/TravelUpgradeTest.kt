@@ -27,7 +27,13 @@ class TravelUpgradeTest {
             val original=openYohakuDatabase(context,path)
             val r=LedgerRepository(original,mediaRoot=File(root,"media"))
             val b=r.createBook("合成",Currency.JPY)
-            val place=TravelRepository(r).savePlace(b,null,PlaceFields("小樽"),Preference(note="手入力"),Tags())
+            val travel=TravelRepository(r)
+            val place=travel.savePlace(b,null,PlaceFields("小樽"),Preference(note="手入力"),Tags())
+            r.setActivityMode(b,true)
+            val a=r.saveActivity(b,"冬","2026-02-08","2026-02-15",null)
+            assertTrue(travel.commit(travel.preview(b,a,TripAction.SAVE,TripSettings())))
+            travel.visit(place,a,travel.places.revisions(b,place.id).first().single(),"2026-02-10","港")
+            val visit=travel.dao.history(b).first().single()
             original.close()
             SQLiteDatabase.openDatabase(path,null,SQLiteDatabase.OPEN_READWRITE).use{
                 restoreFixtureDatabase(it,62,"com.yohaku.expensetracker.data.db.YohakuDatabase/62.json")
@@ -35,7 +41,8 @@ class TravelUpgradeTest {
             }
             val upgraded=openYohakuDatabase(context,path)
             try{
-                assertEquals(63,upgraded.openHelper.writableDatabase.version)
+                assertEquals(DATABASE_VERSION,upgraded.openHelper.writableDatabase.version)
+                assertEquals(visit,upgraded.travelDao().history(b).first().single())
                 assertEquals(place,upgraded.placeDao().get(b,place.id))
                 assertTrue(upgraded.placeDao().aliases(b).first().isEmpty())
                 upgraded.verifyTravel()

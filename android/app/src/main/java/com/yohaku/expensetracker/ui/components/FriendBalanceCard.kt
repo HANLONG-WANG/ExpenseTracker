@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -22,14 +23,14 @@ import com.yohaku.expensetracker.domain.model.Money
 import com.yohaku.expensetracker.ui.theme.*
 
 /** Who has put in more: the difference first, then both sides drawn against each other. [status] marks someone no longer in the activity. */
-@Composable internal fun FriendBalanceCard(name:String,currency:Currency,iGive:Long,theyGive:Long,status:String="",menu:(@Composable ()->Unit)?=null,onOpen:()->Unit) {
+@Composable internal fun FriendBalanceCard(name:String,currency:Currency,iGive:Long,theyGive:Long,hasHistory:Boolean,status:String="",menu:(@Composable ()->Unit)?=null,onOpen:()->Unit) {
     val t=LocalYohaku.current
     val journal=t.id=="journal";val objects=t.id=="objects"
     fun money(n:Long)=Money(currency,n).display()
     val difference=Math.subtractExact(iGive,theyGive)
     val none=iGive==0L&&theyGive==0L
     val share=if(none)null else (iGive.toDouble()/(iGive.toDouble()+theyGive.toDouble())).toFloat()
-    val conclusion=when{none->word("还没有往来","やり取りはまだありません");difference==0L->word("已平衡","差額なし");difference>0->word("你多付","あなたが多く負担");else->word("对方多付","相手が多く負担")}
+    val conclusion=when{!hasHistory->word("还没有往来","やり取りはまだありません");difference==0L->word("已平衡","差額なし");difference>0->word("你多付","あなたが多く負担");else->word("对方多付","相手が多く負担")}
     val shape=RoundedCornerShape(if(objects)20.dp else 0.dp)
     val frame=when(t.id) {
         "journal"->Modifier.padding(vertical=8.dp).rotate(-.4f).background(Color(0xfffff8e7)).border(1.dp,t.line).padding(start=15.dp,end=if(menu==null)15.dp else 4.dp,top=10.dp,bottom=14.dp)
@@ -38,7 +39,7 @@ import com.yohaku.expensetracker.ui.theme.*
     }
     Column(Modifier.fillMaxWidth().testTag("friend-balance-card").clickable(role=Role.Button,onClickLabel=word("查看与${name}的往来","${name}とのやり取りを見る"),onClick=onOpen).then(frame),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Row(Modifier.heightIn(min=40.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-            if(objects)Box(Modifier.size(32.dp).background(Color(0xffd2d7bd),RoundedCornerShape(11.dp,11.dp,15.dp,11.dp)),contentAlignment=Alignment.Center){YText(name.takeLast(1),17,lineHeightMultiplier=1.1f)}
+            if(objects)Box(Modifier.size(32.dp).background(Color(0xffd2d7bd),RoundedCornerShape(11.dp,11.dp,15.dp,11.dp)),contentAlignment=Alignment.Center){YText(friendMonogram(name),14,Modifier.clearAndSetSemantics{},lineHeightMultiplier=1.1f)}
             YText(name,if(journal)18 else 15,Modifier.weight(1f))
             if(status.isNotEmpty())YText(status,if(journal)13 else 12,color=t.muted)
             menu?.invoke()

@@ -211,7 +211,9 @@ internal fun <T> Set<T>.toggle(item:T,selected:Boolean)=if(selected)this+item el
         }}
     }
     undo?.let{r->YSheet(word("撤销导入？","読み込みを取り消しますか？"),{undo=null},danger=true){
-        YText(if(r.batch().created)word("将删除本批新建的活动、旅行和独占原件。已发送的文件无法收回。","今回作成したシーン、旅、専用の原本を削除します。送信済みファイルは回収できません。")
+        val batch=remember(r){r.batch()}
+        YText(if(batch.attached)word("将移除本批开启的旅行计划和独占原件，保留原活动、预算、消费与朋友往来。已发送的文件无法收回。","今回追加した旅と専用の原本を削除し、元のシーン・予算・支出・友達との記録を保持します。送信済みファイルは回収できません。")
+            else if(batch.created)word("将删除本批新建的活动、旅行和独占原件。已发送的文件无法收回。","今回作成したシーン、旅、専用の原本を削除します。送信済みファイルは回収できません。")
             else word("恢复本批修改，删除本批新增项目与独占原件。已发送的文件无法收回。","今回の変更を元に戻し、追加した予定と専用原本を削除します。送信済みファイルは回収できません。"))
         YButton(word("确认撤销","取り消す"),{vm.execute({undo=null}){vm.travel.undoExchange(r)}},danger=true)
     }}

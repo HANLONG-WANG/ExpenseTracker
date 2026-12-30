@@ -2,11 +2,30 @@ package com.yohaku.expensetracker
 
 import com.yohaku.expensetracker.domain.travel.*
 import com.yohaku.expensetracker.data.travel.*
+import com.yohaku.expensetracker.ui.features.travel.destinationRegion
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
 
 class TravelFoundationTest {
+    @Test fun cityAliasesKeepUserSourcesAndSeparateCountries() {
+        val tokyo=City("test",name="东京",country="日本",zoneId="Asia/Tokyo")
+        val other=tokyo.copy(id="other",country="US",zoneId="America/New_York")
+        val groups=cityOptions("test",listOf(tokyo,other))
+        val matches=groups.single{tokyo in it}
+        assertEquals("Q1490",matches.first().sourceCityKey)
+        assertEquals(listOf(other),groups.single{other in it})
+    }
+    @Test fun unlocatedTripFramesTheDestinationWithoutAssigningAPlace() {
+        val imported=City("book",name="东京",country="日本",zoneId="Asia/Tokyo")
+        val region=requireNotNull(destinationRegion(listOf(imported)))
+        assertTrue(region.bounds.all { it.lat in 35.0..36.0 && it.lon in 139.0..140.0 })
+        assertNull(imported.latE7)
+        val unknown=imported.copy(name="未定位的城市")
+        assertTrue(destinationRegion(listOf(unknown))!!.bounds.all { it.lon>120.0 })
+        assertNull(destinationRegion(listOf(unknown.copy(country="US"))))
+    }
+
     @Test fun pricesAndLocalDays() {
         assertEquals("THB 250.50",QuoteCurrency.THB.parse("250.5").display())
         assertEquals(100L,QuoteCurrency.IDR.parse("1").minor)

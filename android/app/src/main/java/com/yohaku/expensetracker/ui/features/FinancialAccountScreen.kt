@@ -474,7 +474,8 @@ internal fun KnownBillDraft.withConfirmationTotal(currency:Currency):KnownBillDr
                 }
             }
             FinancialFullDetails("finance-bill-basis",word("查看完整依据","根拠をすべて見る")) {
-                FinancialBillFacts(r.bill,currency)
+                YStatusTag(word("保存后为平台已确认","保存後に返済先の確定額として記録"))
+                FinancialBillFacts(r.bill,currency,showAmountStatus=false)
                 RecordFacts(listOfNotNull(
                     word("付款账户","引落口座") to bank(r.bill.paymentAccountId),
                     (word("已还本金","返済元金") to financialAmount(currency,beforeOutstanding.paidPrincipalMinor)).takeIf{paid},

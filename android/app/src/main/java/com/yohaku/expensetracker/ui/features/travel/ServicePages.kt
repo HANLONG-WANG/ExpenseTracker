@@ -290,6 +290,8 @@ internal fun City.daySun(date:String):Daylight? {
     val f=fields(date,editing=false){this["site"]=dayCity(day)?.id.orEmpty()}
     val all=scopedPlaces("")
     val city=cities.find{it.id==f["site"]}
+    var editingCity by rememberSaveable(city?.id){mutableStateOf(false)}
+    if(editingCity && city!=null)CityPointSheet(vm,city){editingCity=false}
     val place=all.find{it.place.id==f["site"]}
     val zone=ZoneId.of(city?.zoneId?:cities.find{it.id==place?.place?.cityId}?.zoneId?:day.zone)
     val key=forecastKey(t.bookId,date,city,place?.place?.currentRevisionId,zone)
@@ -343,7 +345,7 @@ internal fun City.daySun(date:String):Daylight? {
             }}
         }
         TripCard(Modifier.fillMaxWidth()){
-            if(city!=null)YText(word("市中心估算","市中心の推定"),13,color=theme.muted)
+            if(city!=null && point!=null)YText(word("市中心估算","市中心の推定"),13,color=theme.muted)
             if(forecast!=null){
                 if(forecast.hours.isNotEmpty())Conditions(forecast)
                 YText((if(now>=forecast.expires.toEpochMilli())word("已过期 · ","期限切れ · ")else "")+
@@ -355,7 +357,13 @@ internal fun City.daySun(date:String):Daylight? {
                 }
             }
             when{
-                !available->YText(word("缺少可用于天气的独立坐标","天気に使える独自の座標なし"))
+                !available->{
+                    YText(if(sun==null)word("天气与日照缺少可用坐标","天気・日照に使える座標がありません")
+                        else word("缺少可用于天气的独立坐标","天気に使える独自の座標なし"))
+                    if(city?.source=="USER" && point==null)
+                        YButton(word("补充城市坐标","都市の座標を追加"),{editingCity=true})
+                    if(place!=null)YLink(word("查看地点","場所を表示"),{show("place",place.place.id)})
+                }
                 dateLocal !in today..today.plusDays(15)->YText(word("超出预报期 · 待查","予報期間外 · 未確認"))
                 else->YButton(if(busy)word("正在查询","取得中")else word("发送坐标查天气","座標を送信して取得"),{scope.launch{
                     busy=true;error=null
@@ -367,7 +375,7 @@ internal fun City.daySun(date:String):Daylight? {
             }
             if(error!=null)YText(failure(error),color=theme.warm)
         }
-        TravelSection("01",word("日照估算","日の出・日の入りの推定"))
+        if(sun!=null || available)TravelSection("01",word("日照估算","日の出・日の入りの推定"))
         if(sun!=null)TravelGroup{
             fun time(x:ZonedDateTime?)=x?.plusSeconds(30)?.toLocalTime()?.withNano(0)?.withSecond(0)?.toString()
             val none=word("当日无","当日なし")
@@ -387,8 +395,12 @@ internal fun City.daySun(date:String):Daylight? {
                         zone=zone.id,minutes=20,place=place?.place?.id,revision=place?.place?.currentRevisionId))}})
                 }
             }
-        }else YText(word("缺少独立坐标","独自の座標なし"))
-        YLink(word("对比晴雨方案","晴天・雨天プランを比較"),{show("alt")})
+        }else if(available)YText(word("缺少日照计算所需的独立坐标","日照の計算に使える独自の座標なし"))
+        val alternatives=state.versions.filter{it.reason=="ALT" && date in state.liveDates(it) && it.id !in p.selected.values}
+        alternatives.forEach{version->
+            YLink(word("对比","比較")+" · "+editionName(version),{show("alt","compare:"+version.id)},arrow=true)
+        }
+        YLink(word("创建晴雨方案","晴天・雨天プランを作成"),{show("alt")})
         YLink(travelText(R.string.travel_usage),{show("usage")})
     }
 }

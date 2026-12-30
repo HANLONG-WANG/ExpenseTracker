@@ -126,6 +126,10 @@ class CardPaymentFlowTest {
             shot("$theme-$language-card-billing-month")
             tapTag("select-option-$billingMonth-0")
             ui.entryAction("entry-save-button").performClick()
+            ui.waitUntil(10000){ui.onAllNodesWithTag("entry-review-installment").fetchSemanticsNodes().isNotEmpty()}
+            ui.onNodeWithTag("entry-review-installment").performScrollTo().assertIsDisplayed()
+            shot("$theme-$language-card-installment-review","theme-sheet")
+            tapTag("entry-review-confirm")
             ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
             val saved=runBlocking{repo.snapshot(repo.dao.book(book)!!).first()}
             val event=saved.visibleEvents.single{it.cardPaymentMode=="INSTALLMENT"}

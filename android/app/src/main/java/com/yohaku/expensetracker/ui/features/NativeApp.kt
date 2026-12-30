@@ -354,6 +354,8 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
             // Room emits the trip after the first restored composition. Do not consume
             // the saved trip state under the temporary null identity.
             var selectedTravelDay by key(book.id,tripId,trip?.tripUuid){rememberSaveable{mutableStateOf<String?>(null)}}
+            // Unassigning new material must not change the day being viewed on the map.
+            var undated by key(book.id,tripId,trip?.tripUuid){rememberSaveable{mutableStateOf(false)}}
             val travelDay=selectedTravelDay?.takeIf{trip!=null && it in trip.reviewedStart..trip.reviewedEnd}
             var tripTab by key(book.id,tripId,trip?.tripUuid){rememberSaveable{mutableStateOf("overview")}}
             var adding by key(book.id,tripId,trip?.tripUuid){rememberSaveable{mutableStateOf(false)}}
@@ -391,7 +393,7 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                 val head:@Composable ()->Unit={if(mainPage)YAppHeader(book.name,{if(openEntry)sheet="entry-books" else vm.navigate("books")},{if(openEntry){requestLeave("settings")}else vm.navigate("settings")})}
                 val pageBack:(()->Unit)?=if(mainPage)null else {{if(openEntry){requestLeave("home")}else vm.back()}}
                 // Pages own their headers; the way back is the same for all of them.
-                val plan=key(trip?.tripUuid){rememberPlan(vm,snapshot,trip,travelDay,{selectedTravelDay=it},{tripTab=it}){
+                val plan=key(trip?.tripUuid){rememberPlan(vm,snapshot,trip,travelDay,{selectedTravelDay=it;undated=false},{tripTab=it}){
                     if(trip!=null)requestEntry(activityId=trip.activityId,date=it)
                 }}
                 JourneyNavigation(vm,snapshot,plan,openEntry,{
@@ -410,18 +412,11 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                     }
                 }
                 CompositionLocalProvider(LocalPlan provides plan,LocalPlaceRecord provides ::openRecord,LocalPageBack provides pageBack,LocalPageDock provides pageDock,
-                    LocalTravelDay provides travelDay, LocalSelectTravelDay provides {selectedTravelDay=it}) {
+                    LocalTravelDay provides travelDay.takeUnless{undated}) {
                 val detailAccount=snapshot.accounts.find{it.id==selectedAccountId}
                 // Pages listing every record own a lazy list instead of the shared scrolling column.
                 if(!placesPage && trip!=null && tripTab in listOf("plan","map")) {
                     tripPages.SaveableStateProvider(tripTab){if(tripTab=="map")plan?.MapBoard(Modifier.weight(1f)) else plan?.Board(Modifier.weight(1f))}
-                    if(adding && plan!=null)YSheet(word("添加","追加"),{adding=false}) {
-                        TravelDaySelector(snapshot.activities.single{it.id==trip.activityId})
-                        plan.AddRows{adding=false}
-                        if(plan.available.size>1)YListRow(word("朋友付的","友達が支払い"),onClick={adding=false;plan.show("share")})
-                        YListRow(word("记一笔","記録"),onClick={adding=false;plan.entry()})
-                        YListRow(travelText(com.yohaku.expensetracker.R.string.travel_import),onClick={adding=false;plan.show("files")})
-                    }
                 } else if(placesPage) {
                     if(pageItem?.substringBefore('/')!=book.id || tripId!=null && trip==null) {
                         LaunchedEffect(book.id,tripId){
@@ -504,13 +499,18 @@ internal val LocalResultNotice=staticCompositionLocalOf<(String,String)->Unit>{{
                         "templates"->TemplatesScreen(snapshot,vm)
                         "merchants"->MerchantsScreen(snapshot,pageItem,vm,{openRecord(it)},{requestEntry(merchantId=it)})
                         "friends"->FriendsScreen(snapshot,pageItem,vm)
-                        "life"->ActivityScreen(snapshot,pageItem,vm,activityPages,activityReviews,route==baseRoute&&sheet==null,trips,tripTab,{tripTab=it},adding,{adding=false},{id,friend->requestEntry(activityId=id,treatFriendId=friend)},{openRecord(it)})
+                        "life"->ActivityScreen(snapshot,pageItem,vm,activityPages,activityReviews,route==baseRoute&&sheet==null,trips,tripTab,{tripTab=it},{id,friend->requestEntry(activityId=id,treatFriendId=friend,date=travelDay.takeIf{trip?.activityId==id})},{openRecord(it)})
                     }
                 }
                 }
                 }
                 if(baseRoute!="statements" || statementBatch!=null)submittedStatement?.let{StatementSubmissionStatus(book.id,it,vm)}
-                if(!openEntry && sheet==null)CompositionLocalProvider(LocalPlan provides plan){plan?.Sheets()}
+                if(!openEntry && sheet==null && plan!=null)CompositionLocalProvider(
+                    LocalPlan provides plan, LocalTravelDay provides plan.date.takeUnless{undated}
+                ){
+                    if(adding && route==baseRoute)plan.AddMenu(undated,{undated=true},{adding=false})
+                    plan.Sheets()
+                }
                 pageDock.content?.invoke()
                 if(!placesPage && trip!=null)YBottomNav(tripTab,{if(!openEntry)tripTab=it},{if(!openEntry)adding=true},travel=true)
                 else if(!placesPage && (baseRoute!="csv-import"||!csvWizard))YBottomNav(pageGroup,{p->if(openEntry){requestLeave(p)}else vm.navigate(p)},{if(!openEntry)requestEntry()})

@@ -216,7 +216,9 @@ class AppViewModel(val repository:LedgerRepository,val preferences:AppPreference
     val state=combine(readRequests,today){request,date->request to date}.flatMapLatest{(request,date)->
         val retry=request!=servedReadRequest;servedReadRequest=request;var retryPending=retry
         combine(repository.dao.bookOverviews(java.time.YearMonth.from(date).toString()),preferences.activeBook,preferences.setupDraft){overviews,id,first->Triple(overviews,overviews.map{it.book}.let{books->books.find{it.id==id&&it.deletedAt==null} ?: books.firstOrNull{!it.archived&&it.deletedAt==null}},first).also{selectedBookMetadata.value=it.second}}
-        .flatMapLatest{(overviews,book,first)-> val books=overviews.map{it.book};if(book==null)flowOf<AppState>(AppState.Ready(books,null,first,overviews)) else repository.snapshot(book).map{AppState.Ready(books,it,first,overviews)}}
+        .flatMapLatest{(overviews,book,first)-> val books=overviews.map{it.book};if(book==null)flowOf<AppState>(AppState.Ready(books,null,first,overviews)) else combine(repository.snapshot(book),preferences.installmentCards(book.id)){snapshot,cards->
+            AppState.Ready(books,if(cards.isEmpty())snapshot else snapshot.copy(repeatInstallmentCards=cards),first,overviews)
+        }}
         .onEach{value->
             retryPending=false
             (value as? AppState.Ready)?.snapshot?.let{s->

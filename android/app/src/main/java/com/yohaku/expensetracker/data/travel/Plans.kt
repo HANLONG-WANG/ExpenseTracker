@@ -12,6 +12,9 @@ data class PlanState(val trip:Trip,val plan:Itinerary,val versions:List<Edition>
 data class PlanReview internal constructor(val before:PlanState,val after:Itinerary,val reason:String,
     val favorites:List<String>,val external:Boolean,val version:Edition?=null,
     internal val switch:ScopeChange?=null,internal val origin:BranchOrigin?=null,val keptTerms:List<String> = emptyList())
+val PlanReview.canApply get()=reason !in setOf("EDIT","BEFORE_RESTORE","BEFORE_REPLACE") ||
+    favorites.isNotEmpty() || !before.plan.samePlan(after)
+
 internal val TravelRepository.plans get()=db.planDao()
 private val allowedReasons=setOf("EDIT","BEFORE_REPLACE","BEFORE_RESTORE","UNDO","FACT","ORDER","TICKET","SWITCH")
 
@@ -267,6 +270,7 @@ private suspend fun TravelRepository.applyChecked(review:PlanReview,correction:S
     val (b,a)=prior.trip
     val t=editableTrip(b,a)
     if(t!=prior.trip || readWork(t)!=prior.plan)return@withTransaction false
+    if(!review.canApply)return@withTransaction true
     val previous=prior.plan
     db.accountsFor(t).checkTerms(previous,p,correction)
     val now=ledger.clock.millis()

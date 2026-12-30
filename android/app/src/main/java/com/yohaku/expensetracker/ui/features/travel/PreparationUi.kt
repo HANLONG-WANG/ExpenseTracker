@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
@@ -94,7 +95,7 @@ internal fun calendarMoment(time:Long,zone:String)=Instant.ofEpochMilli(time).at
     }
 }
 
-@Composable internal fun PlanUi.Checklist(){
+@Composable internal fun PlanUi.Checklist(beforeTemplate:Preparation?,clearUndo:()->Unit){
     var packing by rememberSaveable{mutableStateOf(false)}
     var incomplete by rememberSaveable{mutableStateOf(false)}
     val list=prep.items.filter{it.packing==packing}
@@ -107,20 +108,42 @@ internal fun calendarMoment(time:Long,zone:String)=Instant.ofEpochMilli(time).at
             YToggleChip(word("行前待办","準備"),!packing,{packing=false})
             YToggleChip(word("行李","持ち物"),packing,{packing=true},Modifier.testTag("check-pack"))
         }
-        TravelGroup{
-            Row(verticalAlignment=Alignment.CenterVertically){
-                TripArt("BAG",Modifier.padding(end=12.dp).size(80.dp))
+        if(beforeTemplate!=null)YLink(word("撤销模板追加","テンプレートの追加を取り消す"),{
+            save(beforeTemplate,clearUndo)
+        },Modifier.testTag("undo-template"))
+        if(list.isNotEmpty())TravelGroup{
+            val theme=LocalYohaku.current
+            val current=if(packing)list.sumOf{it.packed.toLong()} else done.toLong()
+            val total=if(packing)list.sumOf{it.quantity.toLong()} else list.size.toLong()
+            val caption=if(packing)word("已装","準備済み") else word("已完成","完了")
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                if(theme.id=="objects")TripArt("BAG",Modifier.size(54.dp))
                 Column(Modifier.weight(1f)){
-                    YText("$done / ${list.size}",28,number=true)
-                    YToggle(word("仅未完成","未完了のみ"),incomplete,{incomplete=it})
+                    YText(caption,13,color=theme.muted)
+                    YText("$current / $total",21,number=true,lineHeightMultiplier=1.2f)
                 }
+                YToggleChip(word("仅未完成","未完了のみ"),incomplete,{incomplete=!incomplete})
             }
+            Box(Modifier.fillMaxWidth().height(if(theme.id=="journal")7.dp else 5.dp)
+                .clip(if(theme.id=="objects")CircleShape else RectangleShape).background(theme.line)){
+                Box(Modifier.fillMaxHeight().fillMaxWidth(current.toFloat()/total).background(theme.accent))
+            }
+            if(incomplete && done==list.size)YText(word("已全部完成","すべて完了しました"))
         }
         list.filter{!incomplete||!it.done}.groupBy{it.group}.entries.forEachIndexed{i,(group,items)->
             TravelSection((i+1).toString().padStart(2,'0'),group.ifBlank{word("其他","その他")})
             TravelGroup{
                 for(item in items)key(item.id){
                     fun progress(delta:Int?)=vm.execute{vm.travel.progress(t,item.id,delta)}
+                    val inline=packing && item.quantity<100 && LocalConfiguration.current.screenWidthDp>=380 &&
+                        LocalDensity.current.fontScale<=1.1f
+                    @Composable fun stepper(){
+                        Row(verticalAlignment=Alignment.CenterVertically){
+                            YIconButton("minus",word("减少","減らす")+" · "+item.title,{progress(-1)},enabled=item.packed>0)
+                            YText("${item.packed} / ${item.quantity}",number=true)
+                            YIconButton("add",word("增加","増やす")+" · "+item.title,{progress(1)},Modifier.testTag("pack-add-"+item.id),enabled=!item.done)
+                        }
+                    }
                     Row(verticalAlignment=Alignment.CenterVertically){
                         val theme=LocalYohaku.current
                         val shape=if(theme.id=="objects")CircleShape else RoundedCornerShape(if(theme.id=="journal")4.dp else 0.dp)
@@ -133,14 +156,11 @@ internal fun calendarMoment(time:Long,zone:String)=Instant.ofEpochMilli(time).at
                             }
                         }
                         Box(Modifier.weight(1f)){
-                            YListRow(item.title,note=listOfNotNull(item.deadline(t.reviewedStart,t.defaultZone)?.toString(),p.orders.find{it.id==item.order}?.title).joinToString(" · "),onClick={show("check",item.id)})
+                            YListRow(item.title,note=listOfNotNull(item.deadline(t.reviewedStart,t.defaultZone)?.toString(),p.orders.find{it.id==item.order}?.title).joinToString(" · "),onClick={show("check",item.id)},dim=item.done)
                         }
+                        if(inline)stepper()
                     }
-                    if(packing)Row(verticalAlignment=Alignment.CenterVertically){
-                        YIconButton("minus",word("减少","減らす")+" · "+item.title,{progress(-1)})
-                        YText("${item.packed} / ${item.quantity}",number=true)
-                        YIconButton("add",word("增加","増やす")+" · "+item.title,{progress(1)},Modifier.testTag("pack-add-"+item.id))
-                    }
+                    if(packing && !inline)Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.CenterEnd){stepper()}
                 }
             }
         }
@@ -163,7 +183,10 @@ internal fun calendarMoment(time:Long,zone:String)=Instant.ofEpochMilli(time).at
         f.field("title",word("名称","名前"))
         f.field("group",word("分组","グループ"))
         if(pack){
-            f.field("qty",word("数量","数量"),true);f.field("packed",word("已装","準備済み"),true)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                Column(Modifier.weight(1f)){f.field("qty",word("数量","数量"),true)}
+                Column(Modifier.weight(1f)){f.field("packed",word("已装","準備済み"),true)}
+            }
         }else{
             f.choice("kind",word("截止时间","期限"),listOf("" to word("未设","なし"),"relative" to word("按出发日","出発日から"),"fixed" to word("固定日期","指定日")))
             when(f["kind"]){
@@ -174,8 +197,9 @@ internal fun calendarMoment(time:Long,zone:String)=Instant.ofEpochMilli(time).at
             if(f["order"].isNotEmpty())YLink(word("查看订单","予約を見る"),{show("order",f["order"])})
         }
         if(old!=null)YLink(word("删除","削除"),{deleting=true},danger=true)
-        YButton(word("保存","保存"),{
-            if(!f.checkFields(listOf("title")+when(f["kind"]){"relative"->listOf("days","at");"fixed"->listOf("due");else->emptyList()},emptyList()))return@YButton
+        SheetDock(aboveKeyboard=true){YButton(word("保存","保存"),{
+            val due=when(f["kind"]){"relative"->listOf("days","at");"fixed"->listOf("due");else->emptyList()}
+            if(!f.checkFields(listOf("title")+due,due.filter{it!="days"}))return@YButton
             vm.execute(close){
                 require((f.int("qty")?:0)>0 && (f.int("packed")?:-1) in 0..f["qty"].toInt()){"请核对数量和已装数量 / 数量と準備済みの数を確認してください"}
                 val item=CheckItem(f["title"].trim(),f["group"].trim(),pack,f["qty"].toInt(),f["packed"].toInt(),
@@ -184,13 +208,13 @@ internal fun calendarMoment(time:Long,zone:String)=Instant.ofEpochMilli(time).at
                 item.deadline(t.reviewedStart,t.defaultZone)?.confirmed()
                 vm.travel.savePrep(t,prep.copy(items=if(old==null)prep.items+item else prep.items.map{if(it==old)item else it}))
             }
-        },Modifier.testTag("check-save"),primary=true)
+        },Modifier.testTag("check-save"),primary=true)}
     }
     if(deleting&&old!=null)YSheet(word("移除此项和提醒？订单保留。","項目と通知を削除しますか？予約は残ります。"),{deleting=false},danger=true){
         YButton(word("删除","削除"),{save(prep.copy(items=prep.items-old,rules=prep.rules-("item/"+id)),close)},danger=true)
     }
 }
-@Composable internal fun PlanUi.Templates(pack:Boolean){
+@Composable internal fun PlanUi.Templates(pack:Boolean,onApplied:(Preparation)->Unit){
     val templates by remember(t.bookId){vm.travel.dao.templates(t.bookId)}.collectAsStateWithLifecycle(emptyList())
     val f=fields{this["name"]=""}
     var chosen by remember{mutableStateOf<CheckTemplate?>(null)}
@@ -206,9 +230,34 @@ internal fun calendarMoment(time:Long,zone:String)=Instant.ofEpochMilli(time).at
     }
     chosen?.let{row->
         val items=remember(row){row.items().map{it.reset()}}
+        var policy by rememberSaveable(row.id){mutableStateOf(DuplicateItem.SKIP)}
+        val preview=remember(prep,items,policy){prep.previewTemplate(items,policy)}
+        val busy by vm.busy.collectAsStateWithLifecycle()
         YSheet(row.name,{chosen=null}){
-            items.forEach{item->FactRow(item.title,item.deadline(t.reviewedStart,t.defaultZone)?.toString()?:"× ${item.quantity}")}
-            YButton(word("追加到本次旅行","この旅に追加"),{save(prep.copy(items=prep.items+items),close)},primary=true)
+            val duplicates=preview.repeated.size
+            if(duplicates>0){
+                YText(word("${duplicates} 项同组同名","同じグループの同名項目 $duplicates 件"),16,bold=true)
+                FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                    YToggleChip(word("跳过重复","重複を除く"),policy==DuplicateItem.SKIP,{policy=DuplicateItem.SKIP})
+                    if(pack)YToggleChip(word("合并数量","数量を合算"),policy==DuplicateItem.MERGE,{policy=DuplicateItem.MERGE})
+                    YToggleChip(word("分别保留","別々に追加"),policy==DuplicateItem.KEEP,{policy=DuplicateItem.KEEP})
+                }
+            }
+            items.forEach{item->
+                val repeat=item.id in preview.repeated
+                val effect=when{
+                    repeat && policy==DuplicateItem.SKIP->word("跳过","スキップ")
+                    repeat && policy==DuplicateItem.MERGE->"+ ${item.quantity}"
+                    pack->"× ${item.quantity}"
+                    else->item.deadline(t.reviewedStart,t.defaultZone)?.toString()?:word("新增","追加")
+                }
+                FactRow(listOf(item.group,item.title).filter{it.isNotBlank()}.joinToString(" · "),effect)
+            }
+            SheetDock{YButton(word("追加到本次旅行","この旅に追加"),{
+                val next=prep.copy(items=preview.items)
+                save(next){onApplied(next);close()}
+            },
+                primary=true,enabled=!busy && preview.items!=prep.items)}
             YLink(word("删除模板","テンプレートを削除"),{deleting=true},danger=true)
         }
         if(deleting)YSheet(word("永久删除模板？已添加项目保留。","テンプレートを完全に削除しますか？追加済みの項目は残ります。"),{deleting=false},danger=true){
@@ -224,7 +273,7 @@ internal fun PlanUi.openEvent(e:JourneyEvent){
     val (granted,request)=journeyPermission(true)
     var focus by rememberSaveable{mutableStateOf(order)}
     var edit by remember{mutableStateOf<Pair<AlertKind,JourneyEvent?>?>(null)}
-    val events=remember(p,prep){p.events(prep,t.defaultZone)}
+    val events=remember(p,prep,t.defaultZone){p.events(prep,t.defaultZone)}
     val paused=s.activities.single{it.id==t.activityId}.ended||p.today(journeyNow(vm),t.defaultZone).phase==Phase.RETURNED
     TravelPage(word("旅行提醒","旅の通知"),close){
         YToggle(word("启用旅行提醒","旅の通知を有効にする"),prep.enabled,{save(prep.copy(enabled=it))})
@@ -240,18 +289,25 @@ internal fun PlanUi.openEvent(e:JourneyEvent){
                 }
             }
         }
-        events.filter{focus.isBlank()||it.order==focus}.sortedBy{it.trigger(prep)}.forEach{event->
-            val rule=event.rule(prep)
-            val at=event.trigger(prep)
-            val status=when{
-                event.reviewed(prep)->word("已核对","確認済み")
-                paused||!event.active(Instant.ofEpochMilli(now),prep)->word("停用","停止")
-                event.occurrence in bound->word("日历","カレンダー")
-                !prep.enabled||!rule.enabled->word("关闭","オフ")
-                !granted->word("仅应用内","アプリ内のみ")
-                else->leadText(rule.minutes)
+        val instant=Instant.ofEpochMilli(now)
+        val visible=events.filter{focus.isBlank()||it.order==focus}
+            .sortedWith(compareBy<JourneyEvent>{!it.active(instant,prep)}.thenBy{it.trigger(prep)})
+        if(visible.isEmpty())YText(word("暂无提醒事项","通知する予定はありません"),color=LocalYohaku.current.muted)
+        visible.groupBy{it.active(instant,prep)}.forEach{(active,group)->
+            TravelSection("",if(active)word("即将到来","今後の予定") else word("已处理或已过期","確認済み・終了"))
+            group.forEach{event->
+                val rule=event.rule(prep)
+                val at=event.trigger(prep)
+                val status=when{
+                    event.reviewed(prep)->word("已核对","確認済み")
+                    paused||!active->word("停用","停止")
+                    event.occurrence in bound->word("日历","カレンダー")
+                    !prep.enabled||!rule.enabled->word("关闭","オフ")
+                    !granted->word("仅应用内","アプリ内のみ")
+                    else->leadText(rule.minutes)
+                }
+                YListRow(event.title,value=status,note=event.kind.title()+" · "+at.atZone(ZoneId.of(event.start.zone)).format(java.time.format.DateTimeFormatter.ofPattern("MM/dd HH:mm VV")),onClick={edit=event.kind to event})
             }
-            YListRow(event.title,value=status,note=event.kind.title()+" · "+at.atZone(ZoneId.of(event.start.zone)).format(java.time.format.DateTimeFormatter.ofPattern("MM/dd HH:mm VV")),onClick={edit=event.kind to event})
         }
         YLink(word("系统日历","カレンダー"),{show("calendar",focus)})
     }
@@ -277,6 +333,11 @@ internal fun PlanUi.openEvent(e:JourneyEvent){
                 YLink(word("恢复类别设置","種類の設定に戻す"),{update(null)})
             }
             f.toggle("on",word("启用","有効"))
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                listOf(0,15,30,60,1440).forEach{lead->
+                    YToggleChip(leadText(lead),f["minutes"]==lead.toString(),{f["minutes"]=lead.toString()})
+                }
+            }
             f.field("minutes",word("提前分钟数","何分前"),true)
             YButton(word("保存","保存"),{update(AlertRule(f.yes("on"),f.int("minutes")!!))},primary=true,enabled=f["minutes"].toIntOrNull()?.let{it>=0}==true)
         }

@@ -19,6 +19,15 @@ internal fun completeCommandPreference(key:String,value:JsonElement):JsonElement
     if(key=="reminders"&&value is JsonObject&&"monthlyReview" !in value)JsonObject(value+("monthlyReview" to JsonPrimitive(true)))else value
 
 class AppPreferences(private val context: Context,private val storage:DataStore<Preferences> = context.preferences):ReferenceRateStore {
+    private fun installmentKey(bookId:String)=stringSetPreferencesKey("repeat_installment_cards_$bookId")
+    fun installmentCards(bookId:String)=storage.data.map{it[installmentKey(bookId)].orEmpty()}.distinctUntilChanged()
+    suspend fun setRepeatInstallments(bookId:String,accountId:String,repeat:Boolean) {
+        val key=installmentKey(bookId)
+        storage.edit{prefs->
+            val current=prefs[key].orEmpty()
+            prefs[key]=if(repeat)current+accountId else current-accountId
+        }
+    }
     private val hapticsKey=booleanPreferencesKey("haptics_enabled")
     val hapticsEnabled=storage.data.map{it[hapticsKey]?:true}.distinctUntilChanged()
     suspend fun setHapticsEnabled(value:Boolean){storage.edit{it[hapticsKey]=value}}
@@ -78,6 +87,16 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
     suspend fun setForegroundLocation(bookId:String,enabled:Boolean) {
         storage.edit{prefs->val books=prefs[locationBooksKey]?:emptySet();prefs[locationBooksKey]=if(enabled)books+bookId else books-bookId}
     }
+    // The featured activity is a display preference on this device, independent of the default expense target.
+    private val lifePinsKey=stringPreferencesKey("life_pins")
+    private fun lifePins(p:Preferences)=p[lifePinsKey]?.let{json.decodeFromString<Map<String,String>>(it)}.orEmpty()
+    fun featuredActivity(bookId:String)=storage.data.map{lifePins(it)[bookId]}.distinctUntilChanged()
+    suspend fun featureActivity(bookId:String,activityId:String?) {
+        storage.edit{p->
+            val pins=lifePins(p)
+            p[lifePinsKey]=json.encodeToString(if(activityId==null)pins-bookId else pins+(bookId to activityId))
+        }
+    }
     private val active = stringPreferencesKey("active_book")
     private val setup = stringPreferencesKey("first_setup")
     private val json = Json { encodeDefaults = true }
@@ -94,6 +113,7 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
             val settings=prefs[reminderSettingsKey]?.let{json.decodeFromString<Map<String,com.yohaku.expensetracker.domain.reminders.ReminderPreferences>>(it)}
             if(settings!=null)prefs[reminderSettingsKey]=json.encodeToString(settings.filterKeys{it in retained})
             prefs[locationBooksKey]?.let{prefs[locationBooksKey]=it.intersect(retained)}
+            if(lifePinsKey in prefs)prefs[lifePinsKey]=json.encodeToString(lifePins(prefs).filterKeys{it in retained})
             if(prefs[active]?.let{it !in retained}==true)prefs.remove(active)
         }
     }
@@ -157,6 +177,7 @@ class AppPreferences(private val context: Context,private val storage:DataStore<
         val local=device.storage.data.first()
         storage.edit { p ->
             p.clear()
+            local[lifePinsKey]?.let{p[lifePinsKey]=it}
             local[scanZoom2xKey]?.let{p[scanZoom2xKey]=it}
             local[lastBackupExportKey]?.let{p[lastBackupExportKey]=it}
             p[commandReceipts]=value.commandEffectReceipts

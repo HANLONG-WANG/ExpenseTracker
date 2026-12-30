@@ -58,8 +58,11 @@ class TravelLibraryTest {
             r.visit(p,second.activityId,original,"2026-02-12","")
             assertEquals(actual.id,r.places.visits(b,p.id).first().last().cityId)
             assertNotEquals(actual.id,r.places.get(b,p.id)!!.cityId)
+            r.visit(p,null,original,"2026-02-13","散歩")
+            val independent=r.places.visits(b,p.id).first().single{it.activityId==null}
+            assertEquals(2,r.places.visitCount(b,second.activityId))
             r.savePlace(b,p,original.fields.copy(address="新"),p.preference,Tags(),r.dao.city(b,p.cityId!!))
-            assertEquals(2,r.places.visits(b,p.id).first().count{it.revisionId==original.id})
+            assertEquals(3,r.places.visits(b,p.id).first().count{it.revisionId==original.id})
             val target=ledger.saveMerchant(b,"喫茶")
             ledger.mergeMerchants(b,m,target)
             assertEquals(target,r.places.linked(b,branch)!!.merchantId)
@@ -104,6 +107,9 @@ class TravelLibraryTest {
             try {
                 assertEquals(2,restored.placeDao().fileHolders(b,blob.id).size)
                 assertEquals("新",restored.placeDao().library(b).first().single().fields.address)
+                assertTrue(independent in restored.placeDao().familyVisits(b,p.id).first())
+                TravelRepository(LedgerRepository(restored,mediaRoot=File(stage,"attachments"))).undoVisit(independent)
+                assertEquals(2,restored.placeDao().visits(b,p.id).first().size)
                 assertArrayEquals(png,File(stage,"attachments/"+blob.path).readBytes())
             }finally{restored.close()}
         } finally {scope.cancel();db.close();root.deleteRecursively()}

@@ -48,6 +48,22 @@ internal suspend fun planningEffect(step:CommandStep,run:CommandRun,before:Finan
         val spent=s.activitySpent(id);val held=s.activityHeld(id)
         return buildJsonObject {
             put("name",a.name);put("currency",s.book.currency);put("limitMinor",a.budgetMinor);put("spentMinor",spent);put("reserveMinor",held)
+            if(id in activityIds) {
+                val from=old.activities.find{it.id==id}
+                val to=next.activities.find{it.id==id}
+                if(from!=null && to!=null && (from.startDate!=to.startDate || from.endDate!=to.endDate)) {
+                    val counts=s.activityRecordCounts(a)
+                    put("outsideExpenses",counts.outsideExpenses)
+                    put("outsideFriendPayments",counts.outsideFriendPayments)
+                }
+                if(from!=null && to!=null && from.deletedAt!=to.deletedAt && a.deletedAt!=null) {
+                    val counts=s.activityRecordCounts(a)
+                    if(counts.expenses>0)put("dailyExpenses",counts.expenses)
+                    if(counts.treats>0)put("retainedTreats",counts.treats)
+                    if(counts.trashedExpenses>0)put("trashedExpenses",counts.trashedExpenses)
+                    if(counts.trashedTreats>0)put("trashedTreats",counts.trashedTreats)
+                }
+            }
             put("remainingMinor",a.budgetMinor?.let{Math.subtractExact(it,spent)});put("availableMinor",a.budgetMinor?.let{Math.subtractExact(Math.subtractExact(it,spent),held)})
             put("categoryBudgets",JsonArray(s.activityBudgets.filter{it.activityId==id}.sortedBy{run.semantic(JsonPrimitive(it.categoryId)).toString()}.map{b->buildJsonObject{
                 put("categoryId",b.categoryId);put("limitMinor",b.amountMinor);put("spentMinor",s.activitySpent(id,b.categoryId));put("remainingMinor",Math.subtractExact(b.amountMinor,s.activitySpent(id,b.categoryId)))

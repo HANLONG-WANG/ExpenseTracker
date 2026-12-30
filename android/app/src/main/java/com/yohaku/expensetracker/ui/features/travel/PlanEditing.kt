@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
     var query by rememberSaveable{mutableStateOf("")}
     var creating by rememberSaveable{mutableStateOf(false)}
     YSheet(travelText(R.string.travel_add_stop)+" · "+label(date),close){
-        if(before!=null)YText("→ "+p.nodes.find{it.id==before}?.title)
+        if(before!=null)p.nodes.find{it.id==before}?.let{YText(word("插到「${it.title}」之前","「${it.title}」の前に挿入"))}
         YField(word("地点、地址或地图链接","場所・住所・地図リンク"),query,{query=it})
         FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
             YLink(word("搜索地点","スポット検索"),{map.near=null;map.searchAfter=p.stops(date).zipWithNext().find{it.second.id==before}?.first?.id;show("search")})
@@ -169,7 +169,7 @@ import kotlinx.coroutines.launch
             }else{
                 f.field("time",travelText(R.string.travel_planned_arrival),hint="HH:mm")
                 f.field("minutes",word("停留分钟","滞在時間（分）"),true)
-                ZonePicker(f["zone"]){f["zone"]=it}
+                ZonePicker(f["zone"],f["date"]){f["zone"]=it}
             }
         }
         if(kind!="STOP")f.toggle("before",word("在移动前安排","移動前に配置"))
@@ -228,26 +228,32 @@ import kotlinx.coroutines.launch
         return
     }
     ActivityDraftSheet(label(date),f.changed(),busy,close){
-        YLink(word("分享当天","この日を共有"),{show("product","day:"+date)})
-        CloudStart(vm,t,t.target().copy(date=date),"cloud-day",p.cloudSeed(p.stops(date).filterNot{it.system}.map{it.id}.toSet()))
-        FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            YLink(travelText(R.string.travel_weather),{show("weather")})
-            YLink(travelText(R.string.travel_check_conflicts),{show("times")})
-            YLink(word("优化","最適化"),{show("optimize")},Modifier.testTag("day-optimize"))
-            YLink(word("备用方案","別プラン"),{show("alt")})
-            if(p.stops(date).any{!it.system})YLink(word("批量选择","複数選択"),{
-                if(!busy){if(f.changed())confirmSelection=true else beginSelection()}
-            },Modifier.testTag("day-multi"))
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            YActionChip(travelText(R.string.travel_check_conflicts),false,{show("times")})
+            YActionChip(travelText(R.string.travel_weather),false,{show("weather")})
+            YActionChip(word("优化","最適化"),false,{show("optimize")},Modifier.testTag("day-optimize"))
+            if(p.stops(date).any{!it.system})YActionChip(word("批量选择","複数選択"),false,{
+                if(f.changed())confirmSelection=true else beginSelection()
+            },Modifier.testTag("day-multi"),enabled=!busy)
+        }
+        TravelSection("01",word("安排与版本","日程と版"))
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(16.dp)){
             YLink(travelText(R.string.travel_copy_day),{picked.value=p.stops(date).filterNot{it.system}.map{it.id};show("transfer","copy")})
             YLink(travelText(R.string.travel_swap_days),{show("transfer","swap")})
+            YLink(word("备用方案","別プラン"),{show("alt")})
             YLink(travelText(R.string.travel_versions),{show("versions")})
         }
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(16.dp)){
+            YLink(word("分享当天","この日を共有"),{show("product","day:"+date)})
+            CloudStart(vm,t,t.target().copy(date=date),"cloud-day",p.cloudSeed(p.stops(date).filterNot{it.system}.map{it.id}.toSet()))
+        }
+        TravelSection("02",word("当天设置","この日の設定"))
         f.field("title",word("日标题","日程名"))
         f.field("note",word("备注","メモ"))
         if(cities.isNotEmpty())f.choice("city",word("地区","地域"),listOf("" to word("默认","既定"))+cities.map{it.id to it.displayName()})
         f.field("start",word("出发时间","出発時刻"),hint="HH:mm")
         f.field("maxWalk",word("步行上限（分）","徒歩上限（分）"),true,hint=p.walkLimit?.toString())
-        ZonePicker(f["zone"]){f["zone"]=it}
+        ZonePicker(f["zone"],date){f["zone"]=it}
         PlacePicker(f,"origin",travelText(R.string.travel_origin),true)
         PlacePicker(f,"destination",travelText(R.string.travel_destination_end),true)
         if(date==LocalDate.now(vm.repository.clock.withZone(ZoneId.of(day.zone))).toString()){
@@ -260,7 +266,7 @@ import kotlinx.coroutines.launch
                 })
             }
         }
-        SheetDock(aboveKeyboard=true){YButton(word("核对","確認"),{
+        SheetDock(aboveKeyboard=true){YButton(word("核对当天设置","この日の設定を確認"),{
             if(!f.checkFields(emptyList(),listOf("start")))return@YButton
             propose{
                 fun side(key:String)=when(val v=f[key]){""->null;"-"->"";else->v}
@@ -278,7 +284,10 @@ import kotlinx.coroutines.launch
     val ui=this
     val ids=picked.value.toSet()
     val selected=p.nodes.filter{it.id in ids}
-    val f=fields{this["date"]=if(kind in setOf("copy","swap"))"" else date}
+    val f=fields{
+        this["date"]=if(kind in setOf("copy","swap"))"" else date
+        this["timing"]=TransferTime.KEEP.name
+    }
     YSheet(word("安排到","移動先"),close){
         YText(selected.joinToString(" · "){it.title})
         f.choice("date",word("目标日期","日付"),p.days.filter{it.date!=date || kind !in setOf("copy","swap")}.map{it.date to label(it.date)})
@@ -289,10 +298,26 @@ import kotlinx.coroutines.launch
         if(kind=="swap"){
             YButton(word("预览交换","入れ替えを確認"),{propose("BEFORE_REPLACE"){p.swap(date,dest)}},primary=true,enabled=enabled)
         }else{
-            f.choice("before",word("插入位置","挿入位置"),listOf("" to word("末尾","末尾"))+available.map{it.id to "→ "+it.title})
+            val slots=available.filter{it.side!="END"}
+            TravelChoice(word("插入位置","挿入位置"),before.orEmpty(),listOf("" to word("末尾","末尾"))+
+                slots.map{it.id to word("在「${it.title}」之前","「${it.title}」の前")}){f["before"]=it}
+            if(enabled && available.isNotEmpty()){
+                val index=slots.indexOfFirst{it.id==before}.takeIf{it>=0}?:slots.size
+                val next=available.getOrNull(index)
+                val previous=slots.getOrNull(index-1)
+                YText(listOfNotNull(previous?.title,word("所选 ${selected.size} 站","選択した ${selected.size} 件"),next?.title)
+                    .joinToString(" → "),14,color=LocalYohaku.current.accent)
+            }
+            if(selected.any{it.time!=null || it.minutes!=null}){
+                f.choice("timing",word("安排时间","時刻の扱い"),listOf(
+                    "KEEP" to word("保留原时间","元の時刻を保持"),
+                    "RECALCULATE" to word("按抵达时间重算","到着に合わせて再計算"),
+                    "UNSET" to word("清除指定时间，保留时长","指定時刻を解除し、所要時間を保持")))
+            }
+            val timing=TransferTime.valueOf(f["timing"])
             val mutable=selected.none{p.locked(it)}
-            if(kind!="copy" && mutable)YButton(travelText(R.string.travel_move),{propose{p.transfer(ids,dest,false,before)}},primary=true,enabled=enabled)
-            YButton(travelText(R.string.travel_copy_plan),{propose{p.transfer(ids,dest,true,before)}},enabled=enabled)
+            if(kind!="copy" && mutable)YButton(travelText(R.string.travel_move),{propose{p.transfer(ids,dest,false,before,timing)}},primary=true,enabled=enabled)
+            YButton(travelText(R.string.travel_copy_plan),{propose{p.transfer(ids,dest,true,before,timing)}},enabled=enabled)
             if(kind!="copy"){
                 YLink(word("另存备选方案","別プランに保存"),{show("alt","selection")})
                 if(mutable){
@@ -326,14 +351,17 @@ import kotlinx.coroutines.launch
         this["fixed"]=if(old?.departure!=null)"1" else "0";put("depart",old?.departure);put("arrive",old?.arrival)
         this["IC"]=old?.fares?.get("IC").input();this["CASH"]=old?.fares?.get("CASH").input()
         this["fare"]=old?.selected?:"OTHER"
+        this["another"]="0"
     }
-    val cost=priceFields(p.costs.find{it.target==old?.id})
+    val estimate=p.costs.find{it.target==old?.id}
+    val cost=priceFields(estimate)
+    val changed=f.changed() || cost.changed()
     val busy by vm.busy.collectAsStateWithLifecycle()
-    TravelDraft(travelText(R.string.travel_move),f.changed() or cost.changed(),busy,close){
+    TravelDraft(travelText(R.string.travel_move),changed,busy,close){
         val segment=t.target().copy(date=date,kind="ROUTE",from=a.id,to=b.id)
         ImportControls(vm,segment)
         CloudStart(vm,t,segment,"cloud-leg")
-        p.costs.find{it.target==old?.id}?.let{ProjectRow(it)}
+        estimate?.let{ProjectRow(it)}
         TravelSection("01",label(date))
         val origin=place(a.endpoint)?.fields?.name?:a.title
         TravelGroup{
@@ -373,7 +401,9 @@ import kotlinx.coroutines.launch
         }
         TravelSection("02",word("手填路段","区間を入力"))
         TravelGroup{
-        f.choice("mode",word("方式","移動手段"),moveModes())
+        val modes=moveModes()
+        val choices=if(old!=null && modes.none{it.first==old.mode})modes+(old.mode to vehicleName(old.mode)) else modes
+        f.choice("mode",word("方式","移動手段"),choices)
         f.field("summary",word("路线摘要","経路メモ"))
         f.toggle("fixed",word("固定发车","発車時刻を指定"))
         if(f.yes("fixed")){
@@ -392,7 +422,7 @@ import kotlinx.coroutines.launch
         f.field("IC",word("IC 票价","IC 運賃"),true)
         f.field("CASH",word("现金票价","現金運賃"),true)
         f.choice("fare",word("采用票价","採用する運賃"),listOf("IC" to "IC","CASH" to word("现金","現金"),"OTHER" to word("另填","手入力")))
-        PriceEditor(cost)
+        PriceEditor(cost,fare=f["fare"].takeIf{it!="OTHER"}?.let{f[it]})
         }
         if(old!=null)f.toggle("another",word("保留原路线并采用新路线","元の経路を残して新しい経路を採用"))
         SheetDock(aboveKeyboard=true){YButton(word("核对移动","移動を確認"),{
@@ -405,12 +435,19 @@ import kotlinx.coroutines.launch
                 val draft=Move(a.id,b.id,old?.id?.takeUnless{f.yes("another")}?:newKey(),f["mode"],if(fixed)null else f.int("minutes"),f.int("meters"),
                     f.int("walk"),if(fixed)0 else f.int("wait")?:0,f.int("buffer")?:0,f["summary"],
                     if(fixed)requireNotNull(f.stamp("depart",date,day.zone)) else null,
-                    if(fixed)requireNotNull(f.stamp("arrive",date,day.zone)) else null,fares=fares,selected=f["fare"])
-                val m=draft.preserveRun(old,a,b)
-                val charge=Fields(cost.values.toMap())
-                if(f["fare"]!="OTHER")charge["amount"]=requireNotNull(fares[f["fare"]]).input()
-                p.withMove(m).price(if(charge["amount"].isBlank() && m.mode=="WALK")null else price(charge,m.id,origin+" → "+b.title),m.id)
+                    if(fixed)requireNotNull(f.stamp("arrive",date,day.zone)) else null,fares=fares,
+                    selected=if(old!=null && f["fare"]==f.baseline["fare"])old.selected else f["fare"])
+                val m=if(old!=null && !f.changed() && cost["currency"]==cost.baseline["currency"])old else draft.preserveRun(old,a,b)
+                val fare=f["fare"]
+                val newRoute=old?.id!=m.id
+                val fareChanged=fare!=f.baseline["fare"] || (fare!="OTHER" && fares[fare]!=old?.fares?.get(fare))
+                p.editMove(m,newRoute || cost.changed() || fareChanged){
+                    val charge=Fields(cost.values.toMap())
+                    if(fare!="OTHER")charge["amount"]=requireNotNull(fares[fare]).input()
+                    if(charge["amount"].isBlank() && m.mode=="WALK")null
+                    else price(charge,m.id,origin+" → "+b.title)
+                }
             }
-        },Modifier.testTag("move-preview"),primary=true)}
+        },Modifier.testTag("move-preview"),primary=true,enabled=!busy && (old==null || changed))}
     }
 }

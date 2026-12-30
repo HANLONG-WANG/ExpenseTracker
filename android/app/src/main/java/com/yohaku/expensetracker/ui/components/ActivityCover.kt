@@ -62,7 +62,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 YText(label,if(journal)14 else 12,Modifier.weight(1f,fill=false),color=if(objects)ink else t.accent)
                 if(!a.deleted)Box(Modifier.size(22.dp),contentAlignment=Alignment.Center){InfoMark(false)}
             }
-            if(a.budget==null&&onBudget!=null)YLink(word("设置预算","予算を設定"),onBudget,Modifier.testTag("activity-set-budget"))
+            if(onBudget!=null)YLink(if(a.budget==null)word("设置预算","予算を設定") else word("调整预算","予算を変更"),onBudget,Modifier.testTag("activity-set-budget"))
         }
         if(expanded&&!a.deleted)YText(if(a.excluded)word("这个活动的消费不占用各月预算和分类预算，但仍会出现在分析和资产里。","このシーンの支出は各月の予算とカテゴリ予算に数えませんが、分析と資産には反映されます。")
             else word("这个活动的消费同时算在发生当月的预算里。","このシーンの支出は、利用した月の予算にも数えます。"),t.type.label,color=ink)

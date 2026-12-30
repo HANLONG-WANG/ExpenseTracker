@@ -55,18 +55,18 @@ data class CostPoint(val key:String,val title:String,val date:String?,val paymen
     val latitude:Double?=null,val longitude:Double?=null,val kind:String="ACTUAL",
     val branchPlaceId:String?=null,val branchName:String?=null)
 data class TravelTotals(val spent:Long,val declared:Long,val due:Long,val estimate:Long,val budget:Long?,
-    val missing:Map<String,Long>,val missingPrice:Int,val disputed:Set<String>,val points:List<CostPoint>,val unassigned:Long,val pendingClaims:List<Pair<String,TravelPrice>> = emptyList()) {
+    val missing:Map<String,Long>,val missingPrice:Int,val disputed:Set<String>,val points:List<CostPoint>,val unassigned:Long,val pendingClaims:List<Pair<String,TravelPrice>> = emptyList(),
+    val reviewCosts:Set<String> = emptySet(),val reviewSources:Set<String> = emptySet()) {
     val total get()=spent+declared+due+estimate
     val missingRate get()=missing.size
     val complete get()=missing.isEmpty()&&missingPrice==0&&disputed.isEmpty()
     val balance get()=budget?.minus(spent)
     val free get()=balance?.minus(declared)?.minus(due)
     val planned get()=free?.minus(estimate)
-    fun today(opening:DayOpening):Long {
-        val initial=opening.freeMinor
-        val share=Math.floorDiv(initial,opening.daysLeft.toLong())+if(Math.floorMod(initial,opening.daysLeft.toLong())>0)1 else 0
-        return share+(requireNotNull(free)-initial)
-    }
+    fun today(opening:DayOpening):Long =
+        dailyShare(opening.freeMinor,opening.daysLeft)+(requireNotNull(free)-opening.freeMinor)
+    fun dailyShare(amount:Long,days:Int):Long =
+        Math.floorDiv(amount,days.toLong())+if(Math.floorMod(amount,days.toLong())>0)1 else 0
     fun trend(days:List<String>,today:String):Long {
         val previous=days.filter{it<today}
         if(previous.isEmpty()||today !in days)return total
@@ -204,6 +204,10 @@ fun BookSnapshot.travelTotals(t:Trip,plan:Itinerary,data:TripAccounts,members:Li
     val pendingClaims=mutableListOf<Pair<String,TravelPrice>>()
     val unknown=mutableMapOf<String,Long>()
     val review=mutableSetOf<String>()
+    // Titles are not unique (e.g. several transit legs on one day). Keep the actual
+    // identifiers at the point where an amount is excluded from the projection.
+    val reviewCosts=mutableSetOf<String>()
+    val reviewSources=mutableSetOf<String>()
     var missing=0;var unassigned=0L
     // Split the running total for each stay, then subtract the previous distribution. This
     // conserves every installment and avoids giving the first night each separate remainder.
@@ -225,15 +229,18 @@ fun BookSnapshot.travelTotals(t:Trip,plan:Itinerary,data:TripAccounts,members:Li
         if(basis=="PAID"&&p.eventId==null)continue
         if(p.base==null){
             val sum=if(basis=="MINE")p.parts.filter{it.party=="ME"}.sumOf{it.minor}else p.amount
-            if(sum!=0L&&(day==null||day==p.date))unknown[p.currency]=(unknown[p.currency]?:0)+sum
+            if(sum!=0L&&(day==null||day==p.date)){
+                unknown[p.currency]=(unknown[p.currency]?:0)+sum
+                reviewSources+=p.key
+            }
             continue
         }
-        data.payments.find{it.activeKey==p.key&&it.state=="REVIEW"}?.let{review+=p.title}
+        data.payments.find{it.activeKey==p.key&&it.state=="REVIEW"}?.let{review+=p.title;reviewSources+=p.key}
         val links=data.assigned(p.key)
         val category=p.categoryId?:data.categories.find{it.treatId==p.treatId}?.categoryId
         val grid=netGrid(p,links)
         val pending=activeReturns(p).filterNot{p.parts.singleOrNull()?.party=="ME"}.filter{it.method=="LEGACY"}.sumOf{it.baseMinor}
-        if(pending>0&&basis=="MINE"&&activeReturns(p).sumOf{it.amountMinor}<p.amount){unassigned+=pending;review+=p.title}
+        if(pending>0&&basis=="MINE"&&activeReturns(p).sumOf{it.amountMinor}<p.amount){unassigned+=pending;review+=p.title;reviewSources+=p.key}
         val expected=when(basis){
             "MINE"->netParts(p).filter{it.party=="ME"}.sumOf{it.base}
             else->p.eventId?.let{netExpense(eventById.getValue(it))}?:p.base-activeReturns(p).sumOf{it.baseMinor}
@@ -258,7 +265,7 @@ fun BookSnapshot.travelTotals(t:Trip,plan:Itinerary,data:TripAccounts,members:Li
         val price=c.amount
         val dates=plan.datesFor(c)
         if(day!=null&&dates.isNotEmpty()&&day !in dates)continue
-        if(price==null){missing++;continue}
+        if(price==null){missing++;reviewCosts+=c.id;continue}
         val whole=(if(c.cancelled)plan.costs.find{it.id==c.id}?:c else c).baseAmount(book.currency)
         val portions=c.quote.portions
         val baseParts=whole?.let{portions.map{it.minor?:0}.pieces(it)}
@@ -268,13 +275,14 @@ fun BookSnapshot.travelTotals(t:Trip,plan:Itinerary,data:TripAccounts,members:Li
             if(conflict){
                 pendingClaims+=c.title to price.copy(minor=cover.unbooked)
                 review+=c.title
+                reviewCosts+=c.id
             }
-            val remaining=cover.remaining?:run{missing++;return@forEachIndexed}
+            val remaining=cover.remaining?:run{missing++;reviewCosts+=c.id;return@forEachIndexed}
             if(remaining+cover.unbooked==0L)return@forEachIndexed
             val value=part.minor?:return@forEachIndexed
             val open=cover.unbooked+remaining
             val mine=when(basis){
-                "PAID"->when(part.payer){null->{missing++;return@forEachIndexed};me->open;else->0}
+                "PAID"->when(part.payer){null->{missing++;reviewCosts+=c.id;return@forEachIndexed};me->open;else->0}
                 "MINE"->if(open==value)part.shares[me]?:0L else data.plannedShares(part,members,open)["ME"]?:0L
                 else->open
             }
@@ -283,7 +291,10 @@ fun BookSnapshot.travelTotals(t:Trip,plan:Itinerary,data:TripAccounts,members:Li
             if(baseParts==null){
                 val values=portionsLeft.pieces(mine)
                 val amount=values[1]+if(conflict)0 else values[0]
-                if(amount!=0L)unknown[price.currency]=(unknown[price.currency]?:0)+amount
+                if(amount!=0L){
+                    unknown[price.currency]=(unknown[price.currency]?:0)+amount
+                    reviewCosts+=c.id
+                }
                 return@forEachIndexed
             }
             val openBase=listOf(open,value-open).pieces(baseParts[i])[0]
@@ -297,7 +308,7 @@ fun BookSnapshot.travelTotals(t:Trip,plan:Itinerary,data:TripAccounts,members:Li
     }
     fun sum(kind:String)=points.filter{it.kind==kind}.fold(0L){n,row->Math.addExact(n,row.base)}
     return TravelTotals(sum("ACTUAL"),sum("CLAIM"),sum("DUE"),sum("ESTIMATE"),
-        activities.single{it.id==a}.budgetMinor,unknown,missing,review,points,unassigned,pendingClaims)
+        activities.single{it.id==a}.budgetMinor,unknown,missing,review,points,unassigned,pendingClaims,reviewCosts,reviewSources)
 }
 
 /** Only a confirmed branch link can bind a saved merchant to a travel place. A merchant

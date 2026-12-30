@@ -16,6 +16,12 @@ import java.math.RoundingMode
 @Serializable data class Quote(val unit:TravelPrice?,val count:Int=1,val perPerson:Boolean=false,
     val rate:RateQuote?=null,val mode:String="UNKNOWN",val portions:List<Portion> = emptyList(),
     val id:String=newKey(),val createdAt:Long=System.currentTimeMillis()) {
+    // Trip packages and copied plans may carry a specific payer on an UNKNOWN quote.
+    // The actual portions also drive paid totals. Keep explicit allocation strategies.
+    val payerChoice get()=when(mode){
+        "EACH","CUSTOM"->mode
+        else->portions.map{it.payer}.distinct().singleOrNull()?:"UNKNOWN"
+    }
     val total get()=unit?.let{it.copy(minor=Math.multiplyExact(it.minor,if(perPerson)count.toLong() else 1L))}
     val declared get()=portions.sumOf{it.declared}
     fun validate() {
@@ -27,6 +33,18 @@ import java.math.RoundingMode
         }
         if(rate!=null && total!=null)rate.convert(total!!)
     }
+}
+
+/** A change of route timing or notes must not rebuild payment terms, including
+ * installments and links that are not editable in the route form. */
+fun Itinerary.editMove(move:Move,updatePrice:Boolean,estimate:()->Cost?):Itinerary {
+    val next=withMove(move)
+    if(!updatePrice)return next
+    val old=costs.find{it.target==move.id}
+    val draft=estimate()
+    val revised=if(old==null || draft==null)draft else old.copy(
+        quote=draft.quote,category=draft.category,categoryName=draft.categoryName)
+    return next.price(revised,move.id)
 }
 @Serializable data class Cost(val target:String,val title:String,val quote:Quote,val category:String?=null,
     val categoryName:String="",val committed:Boolean=false,val related:List<String> = emptyList(),

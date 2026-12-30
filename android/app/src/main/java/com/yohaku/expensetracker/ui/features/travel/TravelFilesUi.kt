@@ -31,7 +31,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 
-@Composable internal fun ImportControls(vm:AppViewModel,target:FileTarget,cover:Boolean=false) {
+@Composable internal fun ImportControls(vm:AppViewModel,target:FileTarget) {
     val context=LocalContext.current
     var paste by rememberSaveable{mutableStateOf(false)}
     var text by rememberSaveable{mutableStateOf("")}
@@ -39,14 +39,12 @@ import java.time.LocalDate
     val input=vm.inbox
     val files=rememberLauncherForActivityResult(OpenMultipleDocuments()){if(it.isNotEmpty())input.submit(context,it,target=target)}
     val photos=rememberLauncherForActivityResult(PickMultipleVisualMedia()){if(it.isNotEmpty())input.submit(context,it,target=target)}
-    val photo=rememberLauncherForActivityResult(PickVisualMedia()){if(it!=null)input.submit(context,listOf(it),target=target.copy(kind="COVER"))}
-    if(cover){
-        YListRow(word("使用相册照片作封面","写真をカバーにする"),onClick={photo.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))})
-        return
-    }
+    val album=target.kind=="PHOTO"
+    val pickPhotos={photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))}
+    if(album)YButton(word("从相册添加照片","写真を追加"),pickPhotos,Modifier.testTag("album-add"),primary=true)
     WholeChoices(Modifier.fillMaxWidth(),8.dp){
         YActionChip(word("选择文件","ファイルを選択"),false,{files.launch(arrayOf("*/*"))},Modifier.testTag("travel-picker"))
-        YActionChip(word("相册","写真"),false,{photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))})
+        if(!album)YActionChip(word("相册","写真"),false,pickPhotos)
         YActionChip(word("粘贴","貼り付け"),paste,{
             val clip=context.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
             text=clip?.getItemAt(0)?.text?.toString().orEmpty();paste=true
@@ -79,7 +77,8 @@ import java.time.LocalDate
         var a by rememberSaveable{mutableStateOf(initial?.activityId)}
         var uuid by rememberSaveable{mutableStateOf(initial?.tripUuid)}
         var p by rememberSaveable{mutableStateOf(initial?.placeId)}
-        var kind by rememberSaveable{mutableStateOf(initial?.kind?:"DOCUMENT")}
+        val onlyImages=input.files.isNotEmpty() && input.files.all{it.mime.startsWith("image/")} && input.text==null
+        var kind by rememberSaveable{mutableStateOf(initial?.kind?.takeUnless{it=="PHOTO"&&!onlyImages}?:"DOCUMENT")}
         var date by rememberSaveable{mutableStateOf(initial?.date)}
         var owner by remember{mutableStateOf<YDateSelection?>(null)}
         val draft by vm.entry.collectAsStateWithLifecycle()
@@ -147,7 +146,7 @@ import java.time.LocalDate
             value=Triple(root,from,to)
         }
         val label=if(a==null)word("个人地点库","個人ライブラリ")else word("本次旅行","この旅")
-        YSheet(if(cover)word("保存原件","原本を保存")else travelText(R.string.travel_import),stop) {
+        YSheet(if(cover)word("更换旅行封面","旅のカバーを変更")else travelText(R.string.travel_import),stop) {
             if(draft!=null)YText(word("记账草稿会保留","記録の下書きは保持します"))
             input.files.forEach{IncomingRow(it)}
             input.text?.let{YText(it)}
@@ -175,14 +174,23 @@ import java.time.LocalDate
             }else YText(target?.name.orEmpty()+" · "+trip?.second?.name.orEmpty()+" · "+word("替换旅行封面","旅のカバーを変更"))
             if(!cover)YButton(if(a==null)word("云端规划新旅行","新しい旅をクラウドで作成") else word("交给云端提取","クラウドで読み取る"),
                 {cloud=true},Modifier.testTag("travel-extract"),enabled=target!=null&&(a==null||trip!=null))
-            YButton(word("仅保存原件","原本のみ保存")+" · "+label,{
-                val destination=listOfNotNull(target?.name,trip?.second?.name?:label,locations.find{it.place.id==p}?.fields?.name).joinToString(" · ")
-                vm.execute(onSuccess={
-                    vm.inbox.dismiss(review)
-                    vm.desktopNotice(book?.id?:b,"已保存到 $destination","$destination に保存しました",NoticeTone.SUCCESS)
-                }){vm.travel.adopt(input,selection)}
-            },Modifier.testTag("travel-accept"),primary=true,enabled=!busy&&target!=null&&(a==null||trip!=null)&&(p==null||locations.any{it.place.id==p}))
-            YButton(word("取消","キャンセル"),stop)
+            SheetDock(aboveKeyboard=true) {
+                val action=when {
+                    cover->word("更换封面","カバーを変更")
+                    kind=="PHOTO"&&onlyImages&&trip!=null->word("保存到旅行相册","旅のアルバムに保存")
+                    else->word("仅保存原件","原本のみ保存")+" · "+label
+                }
+                YActionRow {
+                    YButton(word("取消","キャンセル"),stop,enabled=!busy)
+                    YButton(action,{
+                        val destination=listOfNotNull(target?.name,trip?.second?.name?:label,locations.find{it.place.id==p}?.fields?.name).joinToString(" · ")
+                        vm.execute(onSuccess={
+                            vm.inbox.dismiss(review)
+                            vm.desktopNotice(book?.id?:b,"已保存到 $destination","$destination に保存しました",NoticeTone.SUCCESS)
+                        }){vm.travel.adopt(input,selection)}
+                    },Modifier.testTag("travel-accept"),primary=true,enabled=!busy&&target!=null&&(a==null||trip!=null)&&(p==null||locations.any{it.place.id==p}))
+                }
+            }
         }
 }
 
@@ -206,15 +214,17 @@ import java.time.LocalDate
             "PHOTO"->word("照片","写真")
             else->word("资料","資料")
         }
-        if(allowEdit&&asset.origin=="MATERIAL")YLink(word("用原件办理","原本を使って依頼")+" · "+label,{
-            vm.execute{
-                val blob=asset.fileId?.let{vm.repository.dao.file(target.bookId,it)}
-                trip=target.activityId?.let{vm.travel.dao.trip(target.bookId,it)}
-                upload=Incoming(newKey(),listOfNotNull(blob?.let{IncomingFile(asset.originalName,asset.mime,vm.repository.mediaFile(it),it.size,it.checksum)}),asset.text)
-            }
-        })
         YListRow(label,Modifier.testTag("travel-asset"),note=listOfNotNull(kind,asset.date).joinToString(" · "),
-            onClick={preview=asset},trailing=if(!allowEdit)null else {{YLink(word("移除","外す"),{delete=asset},danger=true)}})
+            onClick={preview=asset},trailing=if(!allowEdit)null else {{YLink(word("移除","外す"),{delete=asset},danger=true)}},
+            below=if(!allowEdit || asset.origin!="MATERIAL")null else {{
+                YLink(word("用原件办理","原本を使って依頼"),{
+                    vm.execute{
+                        val blob=asset.fileId?.let{vm.repository.dao.file(target.bookId,it)}
+                        trip=target.activityId?.let{vm.travel.dao.trip(target.bookId,it)}
+                        upload=Incoming(newKey(),listOfNotNull(blob?.let{IncomingFile(asset.originalName,asset.mime,vm.repository.mediaFile(it),it.size,it.checksum)}),asset.text)
+                    }
+                })
+            }})
     }
     preview?.let{asset->
         val file by produceState<FileBlobEntity?>(null,asset){value=asset.fileId?.let{vm.repository.dao.file(asset.bookId,it)}}
@@ -230,6 +240,7 @@ import java.time.LocalDate
     }
     delete?.let{asset->
         YSheet(word("移除原件？","原本を外しますか？"),{delete=null},danger=true){
+            YText(asset.originalName.ifBlank{asset.text.orEmpty().take(160)},bold=true)
             YText(word("没有其他引用的副本将永久删除。","ほかに参照のないコピーは完全に削除されます。"))
             YButton(word("移除","外す"),{vm.execute({delete=null}){vm.travel.detach(asset)}},primary=true,danger=true)
             YButton(word("取消","キャンセル"),{delete=null})

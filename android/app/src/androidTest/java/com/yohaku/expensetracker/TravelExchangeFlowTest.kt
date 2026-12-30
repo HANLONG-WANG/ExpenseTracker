@@ -565,6 +565,21 @@ class TravelExchangeFlowTest{
                 back();back();tap("activity-discard")
                 tap("exchange-cloud");wait("travel-new-task");shot("$k-7-cloud")
                 tap("travel-new-task");wait("travel-inspect");shot("$k-8-request")
+                if(theme=="magazine"){
+                    val ja=language=="ja"
+                    fun goal(label:String){
+                        tap(if(ja)"select-trigger-依頼内容" else "select-trigger-办理内容")
+                        ui.onNodeWithText(label).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+                    }
+                    goal(if(ja)"予約・チケット" else "订单与票据")
+                    ui.onNodeWithText(if(ja)"整理したい予約・チケット・証明書" else "要整理的预订、票券或凭证").assertExists()
+                    val title=ui.onNodeWithTag(if(ja)"field-依頼名" else "field-任务名称")
+                    title.performScrollTo().performTextReplacement("旅行 A")
+                    ui.onNodeWithTag("travel-request").performScrollTo().performTextReplacement("ホテル")
+                    goal(if(ja)"旅程の計画" else "行程规划")
+                    title.assertTextContains("旅行 A")
+                    ui.onNodeWithTag("travel-request").assertTextContains("ホテル")
+                }
                 tap("travel-day-2030-02-10")
                 val requestText=if(language=="ja")"札幌駅から六花亭本店へ" else "从札幌駅到六花亭本店"
                 ui.onNodeWithTag("travel-request").performScrollTo().performTextReplacement(requestText)

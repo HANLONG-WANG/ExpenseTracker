@@ -74,15 +74,16 @@ data class Favorite(val bookId:String,val activityId:String,val placeId:String,v
 data class PlaceTag(val bookId:String,val activityId:String?,val placeId:String,val kind:String,val label:String,
     val normalized:String=label.lowercase(),val scope:String=activityId.orEmpty())
 
-@Entity(tableName="trip_visit",primaryKeys=["bookId","activityId","id"],
+/** A personal visit has no trip FK. The explicit scope keeps visit ids unique within each trip or the library. */
+@Entity(tableName="trip_visit",primaryKeys=["bookId","scope","id"],
     foreignKeys=[ForeignKey(entity=Trip::class,parentColumns=["bookId","activityId"],childColumns=["bookId","activityId"],onDelete=ForeignKey.CASCADE),
         ForeignKey(entity=City::class,parentColumns=["bookId","id"],childColumns=["bookId","cityId"]),
         ForeignKey(entity=PlaceRevision::class,parentColumns=["bookId","placeId","id"],childColumns=["bookId","placeId","revisionId"])],
-    indices=[Index(value=["bookId","activityId","uid"],unique=true),Index(value=["bookId","cityId"]),
+    indices=[Index(value=["bookId","scope","uid"],unique=true),Index(value=["bookId","activityId"]),Index(value=["bookId","cityId"]),
         Index(value=["bookId","placeId","revisionId"]),Index(value=["bookId","placeId","confirmedAt"])])
-data class Visit(val bookId:String,val activityId:String,val id:String=uid(),val uid:String=uid(),
+data class Visit(val bookId:String,val activityId:String?,val id:String=uid(),val uid:String=uid(),
     val placeId:String,val revisionId:String,val cityId:String?,val date:String,val zoneId:String,
-    val note:String,val confirmedAt:Long,val rev:Long=1)
+    val note:String,val confirmedAt:Long,val rev:Long=1,val scope:String=activityId.orEmpty())
 
 /** A logical owner is distinct from byte identity. Multiple owners may refer to the same blob. */
 @Entity(tableName="travel_asset",primaryKeys=["bookId","id"],

@@ -15,6 +15,18 @@ class JourneyTest {
         checkInOpens=Stamp("2027-02-07","08:52",tokyo))
     private val order=Order(title="Fly",type="TRANSPORT",state="BOOKED",segments=listOf(ride),reference="private",lead=0)
     private val p=Itinerary(days=listOf(DayPlan(day,zone=tokyo),DayPlan("2027-02-09",zone=zone)),orders=listOf(order))
+    @Test fun templateDuplicatesRespectGroupsAndKeepPackedCounts(){
+        val charger=CheckItem("USB",group="Day",packing=true,quantity=2,packed=1)
+        val same=charger.reset().copy(title="usb")
+        val other=charger.reset().copy(group="Night")
+        val prep=Preparation(listOf(charger))
+        val incoming=listOf(same,other)
+        val merged=prep.previewTemplate(incoming,DuplicateItem.MERGE)
+        assertEquals(setOf(same.id),merged.repeated)
+        assertEquals(listOf(charger.copy(quantity=4),other),merged.items)
+        assertEquals(listOf(charger,other),prep.previewTemplate(incoming,DuplicateItem.SKIP).items)
+        assertEquals(listOf(charger,same,other),prep.previewTemplate(incoming,DuplicateItem.KEEP).items)
+    }
     @Test fun eventIdentityAndLead(){
         val prep=Preparation(enabled=true)
         val events=p.events(prep,zone)

@@ -43,7 +43,7 @@ private fun PlanUi.payDraft(c:Cost,part:Portion,n:Long):EntryDraft {
     val ui=this
     val accounts=state.accounts
     val amount=c.amount
-    TravelPage(c.title,close){
+    TravelPage(p.projectLabel(c),close){
         YLead(if(c.committed)word("订单总价","予約総額")else word("预计金额","見積額"),amount?.display()?:"—",status=c.categoryName,fitAmount=true)
         c.quote.rate?.let{FactRow(it.date,"1 "+amount?.currency+" = "+it.rate+" "+it.base)}
         RefundStatus(c)
@@ -52,7 +52,7 @@ private fun PlanUi.payDraft(c:Cost,part:Portion,n:Long):EntryDraft {
         p.nodes.find{it.id==c.target}?.let{n->YLink(word("打开行程","旅程を見る"),{select(n.date);show("node",n.id)})}
         c.quote.portions.forEachIndexed{i,part->
             val cover=accounts.coverage(part,c.cancelled)
-            val title=when(part.kind){"DEPOSIT"->word("订金","手付金");"BALANCE"->word("尾款","残金");else->word("付款","支払い")}
+            val title=when(part.kind){"DEPOSIT"->word("订金","手付金");"BALANCE"->word("尾款","残金");"INSTALLMENT"->word("第 ${i+1} 期","${i+1} 回目");else->word("付款","支払い")}
             TravelSection((i+1).toString().padStart(2,'0'),title+" · "+(part.payer?.let{member(it)}?:word("付款人待定","支払者未定")))
             if(amount==null||part.minor==null){YText(word("金额待查","金額未確認"));return@forEachIndexed}
             fun showAmount(n:Long)=amount.copy(minor=n).display()
@@ -128,7 +128,7 @@ private fun PlanUi.payDraft(c:Cost,part:Portion,n:Long):EntryDraft {
                 var open by rememberSaveable{mutableStateOf(false)}
                 YDisclosure(word("标记已付未入账","未記帳の支払いを申告"),open,{open=!open}){
                     f.field("paid",word("已付","支払額")+" · "+amount.currency,true)
-                    f.field("date",word("付款日","支払日"))
+                    f.paymentDayField(word("付款日","支払日"))
                     YButton(word("核对声明","申告を確認"),{propose{
                         val m=f.money("paid",amount.currency)!!.minor
                         require(m in 1..balance)
@@ -157,51 +157,151 @@ private fun showAmountInput(price:TravelPrice,n:Long)=price.copy(minor=n).input(
     val busy by vm.busy.collectAsStateWithLifecycle()
     TravelDraft(word("费用项目","費用項目"),f.changed() or extra.changed(),busy,close){
         extra.field("title",word("名称","名称"))
-        extra.field("date",word("使用日","利用日"))
+        extra.paymentDayField(word("使用日","利用日"))
         extra.toggle("committed",word("确定待付","支払確定"))
-        PriceEditor(f,true)
         val phases=extra.int("phases")?:0
-        if(phases==0)YLink(word("拆成分期","分割払いにする"),{extra["phases"]="2"})
+        PriceEditor(f,true,installments=phases>0)
+        if(phases==0)YLink(word("拆成分期","分割払いにする"),{
+            extra["phases"]="2"
+            // Carry the original final deadline to the last installment only.
+            listOf("","D","Z","O").forEach{suffix->
+                f.values["due"+suffix]?.let{extra["due1"+suffix]=it}
+            }
+        })
         repeat(phases){i->
-            extra.field("amount$i",word("第 ${i+1} 期","${i+1} 回目")+" · "+f["currency"],true)
-            extra.dateTime("due$i",word("付款期限","支払期限"),extra["date"],day.zone,optional=true)
+            ThemeAuditPanel(word("第 ${i+1} 期","${i+1} 回目")){
+                extra.field("amount$i",word("金额","金額")+" · "+f["currency"],true)
+                extra.paymentDeadline("due$i",word("付款期限","支払期限"),extra["date"],day.zone)
+            }
         }
         if(phases>0){
-            YLink(word("增加一期","分割を追加"),{extra["phases"]=(phases+1).toString()})
-            YLink(word("移除末期","最後の分割を削除"),{extra["phases"]=if(phases==2)"0"else(phases-1).toString()})
+            var removing by rememberSaveable(phases){mutableStateOf(false)}
+            val cancel=phases==2
+            val action=if(cancel)word("取消分期","分割払いをやめる")else word("移除末期","最後の分割を削除")
+            val removed=if(cancel)0 until phases else phases-1 until phases
+            fun remove(){
+                removed.forEach{i->
+                    extra.values.remove("amount$i")
+                    listOf("","D","Z","O").forEach{extra.values.remove("due$i"+it)}
+                }
+                extra["phases"]=if(cancel)"0" else (phases-1).toString()
+            }
+            YButton(word("增加一期","分割を追加"),{extra["phases"]=(phases+1).toString()})
+            YLink(action,{
+                if(removed.any{extra["amount$it"].isNotBlank()||extra["due$it"].isNotBlank()})removing=true else remove()
+            },danger=true)
+            if(removing)YSheet(action,{removing=false},danger=true){
+                YText(if(cancel)word("将清除两期金额和期限，保留费用总额。","2 回分の金額と期限を消去し、総額は維持します。")
+                    else word("将清除末期金额和期限，费用总额不变。","最後の分割の金額と期限を消去し、総額は維持します。"))
+                YButton(action,{removing=false;remove()},danger=true)
+            }
         }
         if(c!=null&&!state.accounts.locked(c))
             YLink(word("移除费用项目","費用項目を削除"),{propose{p.price(null,c.target)}},danger=true)
         SheetDock{YButton(word("核对费用","費用を確認"),{
-            if(extra.checkFields(listOf("title","date"),emptyList())&&f.checkDue())propose{
+            if(extra.checkFields(listOf("title","date")+List(phases){"amount$it"},emptyList())&&f.checkDue())propose{
                 val target=c?.target?:"manual:"+newKey()
                 var cost=price(f,target,extra["title"].trim(),extra.yes("committed"),listOf(LocalDate.parse(extra["date"]).toString()))
                 if(phases>0){
                     val split=cost.installments(List(phases){i->requireNotNull(extra.money("amount$i",f["currency"])).minor})
                     cost=split.copy(quote=split.quote.copy(portions=split.quote.portions.mapIndexed{i,v->
-                        v.copy(due=extra.stamp("due$i",extra["date"],day.zone)?:v.due)
+                        v.copy(due=extra.stamp("due$i",extra["date"],day.zone))
                     }))
                 }
                 p.price(cost,target)
             }
-        },primary=true)}
+        },primary=true,enabled=c==null||f.changed()||extra.changed())}
+    }
+}
+
+@Composable internal fun Fields.paymentDayField(label:String){
+    var owner by remember{mutableStateOf<YDateSelection?>(null)}
+    YDateFields(listOf(YDateField("date",label,this["date"])),owner,{owner=it},{_,v->this["date"]=v})
+}
+
+@Composable internal fun Fields.paymentDeadline(key:String,label:String,date:String,zone:String){
+    var open by rememberSaveable{mutableStateOf(false)}
+    val active=this[key].isNotEmpty()
+    val z=v(key+"Z",zone)
+    val d=v(key+"D",date)
+    val time=this[key].ifBlank{"09:00"}
+    YSelectTrigger(label,open,{open=!open}){
+        YText(if(active)"$d · $time" else word("选择日期与时间","日時を選択"))
+    }
+    if(open){
+        FieldCalendar(YDateField(key,label,d+"T"+time,true),{_,value->
+            this[key+"D"]=value.substringBefore('T')
+            this[key]=value.substringAfter('T')
+            values.remove(key+"O")
+        },{
+            if(this[key].isBlank()){
+                this[key+"D"]=d
+                this[key]=time
+            }
+            open=false
+        })
+    }
+    if(active){
+        ZonePicker(z,d){this[key+"Z"]=it;values.remove(key+"O")}
+        YLink(word("清除期限","期限をクリア"),{
+            listOf("","D","Z","O").forEach{values.remove(key+it)}
+            open=false
+        })
+        val offsets=Stamp(d,time,z).offsets
+        if(offsets.size==2)choice(key+"O",word("时差","時差"),offsets.map{it.totalSeconds.toString() to it.toString()})
+        if(offsets.isEmpty())ActivityFieldError(word("该时刻不存在","存在しない時刻です"))
     }
 }
 
 @Composable internal fun PlanUi.MatchPayment(target:String){
     val ui=this
-    val options=s.paymentSources(t.activityId)+s.visibleEvents.filter{it.kind=="EXPENSE"&&s.activityByEvent[it.id]!=t.activityId}.map{s.source(it)}
-    var key by rememberSaveable(target){mutableStateOf(target.takeIf{it.startsWith("E:")||it.startsWith("T:")||it.startsWith("S:")})}
+    val options=remember(s,t.activityId){
+        s.paymentSources(t.activityId)+s.visibleEvents.filter{it.kind=="EXPENSE"&&s.activityByEvent[it.id]!=t.activityId}.map{s.source(it)}
+    }
+    val filters=fields(target,editing=false)
+    val preselected=target.takeIf{it.startsWith("E:")||it.startsWith("T:")||it.startsWith("S:")}
+    var key by rememberSaveable(target){mutableStateOf(preselected)}
     val source=options.find{it.key==key}
     var preview by remember{mutableStateOf<PaymentReview?>(null)}
     var move by remember{mutableStateOf<LedgerChangeReview?>(null)}
-    TravelPage(travelText(R.string.travel_money_link),close){
+    TravelPage(travelText(R.string.travel_money_link),{if(preselected==null&&source!=null)key=null else close()}){
         if(source==null){
-            options.forEach{row->
-                val name=s.activities.find{it.id==row.activityId}?.name?:word("日常","日常")
+            val trips by remember(t.bookId){vm.travel.dao.observeTrips(t.bookId)}.collectAsStateWithLifecycle(emptyList())
+            val local=word("日常","日常")
+            val current=word("本次旅行","この旅行")
+            val trip=word("旅行","旅行")
+            val ordinary=word("普通活动","通常のシーン")
+            val names=remember(trips,s.activities,current,trip,ordinary){
+                val active=trips.filter{it.enabled}.map{it.activityId}.toSet()
+                s.activities.associate{a->
+                    val kind=when(a.id){t.activityId->current;in active->trip;else->ordinary}
+                    a.id to "$kind · ${a.name}"
+                }
+            }
+            filters.field("query",word("搜索消费或金额","支出・金額を検索"))
+            val sources=options.map{it.activityId}.distinct()
+            filters.choice("source",word("来源","記録元"),listOf("" to word("全部来源","すべて"))+
+                sources.map{(it?:"-") to (names[it]?:local)})
+            var owner by remember{mutableStateOf<YDateSelection?>(null)}
+            val any=word("不限","指定なし")
+            val dates=listOf("start" to word("起始日期","開始日"),"end" to word("结束日期","終了日"))
+            YDateFields(dates.map{(k,label)->YDateField(k,label,filters[k].opt()?:if(k=="start")p.days.first().date else p.days.last().date)},
+                owner,{owner=it},{k,v->filters[k]=v},dates.map{filters[it.first].opt()?:any})
+            if(filters.values.values.any{it.isNotBlank()})YLink(word("重置筛选","絞り込みをクリア"),{filters.values.clear();owner=null})
+            val query=filters["query"].trim().replace(",","")
+            val matches=options.filter{row->
+                (filters["source"].isBlank()||filters["source"]==(row.activityId?:"-")) &&
+                (filters["start"].isBlank()||row.date>=filters["start"]) &&
+                (filters["end"].isBlank()||row.date<=filters["end"]) &&
+                (query.isBlank()||row.title.contains(query,true)||TravelPrice(row.amount,row.currency).input().contains(query))
+            }
+            var limit by rememberSaveable(filters.values.toMap()){mutableIntStateOf(30)}
+            matches.take(limit).forEach{row->
+                val name=names[row.activityId]?:local
                 YListRow(row.title,value=TravelPrice(row.amount,row.currency).display(),note=row.date+" · "+name,onClick={key=row.key})
             }
-            if(options.isEmpty())YText(word("暂无可关联消费","関連付ける支出はありません"))
+            if(matches.size>limit)YLink(word("显示更多","さらに表示"),{limit+=30})
+            if(matches.isEmpty())YText(word("暂无可关联消费","関連付ける支出はありません"))
         }else if(source.activityId!=t.activityId){
             YLead(source.title,TravelPrice(source.amount,source.currency).display(),status=source.date)
             val e=s.eventById.getValue(requireNotNull(source.eventId))
@@ -244,7 +344,8 @@ private fun showAmountInput(price:TravelPrice,n:Long)=price.copy(minor=n).input(
                 val remaining=state.accounts.coverage(v,cost.cancelled)
                 val unpaid=remaining.unbooked+(remaining.remaining?:0)
                 if(unpaid==0L&&!remaining.disputed&&old.none{it.portionId==k})continue
-                f.toggle(k,cost.title+" · "+price.copy(minor=v.minor?:0).display())
+                val part=if(cost.quote.portions.size>1)" · #"+(cost.quote.portions.indexOf(v)+1) else ""
+                f.toggle(k,p.projectLabel(cost)+part+" · "+price.copy(minor=v.minor?:0).display())
                 if(!f.yes(k))continue
                 selected+=cost to v
                 f.field("amount$k",word("分配原款","割当額")+" · "+source.currency,true)
@@ -306,9 +407,21 @@ private fun showAmountInput(price:TravelPrice,n:Long)=price.copy(minor=n).input(
             YButton(word("使用我的商户并转入","入力したお店で移動"),{confirming=false;commit(true)},primary=true)
         }
     }
-    preview?.let{r->YSheet(word("核对分配","割り当ての確認"),{preview=null}){
+    preview?.let{r->
+        val unlink=r.links.isEmpty()
+        YSheet(if(unlink)word("核对解除关联","関連解除を確認")else word("核对分配","割り当ての確認"),{preview=null}){
+        YLead(r.source.title,TravelPrice(r.source.amount,r.source.currency).display(),status=r.source.date)
+        val removed=r.previous.links.filter{it.paymentId==r.payment.id&&r.links.none{v->v.portionId==it.portionId}}
+        if(removed.isNotEmpty()){
+            ThemeSection(word("解除关联，保留原消费","関連を解除し、元の支出は維持"))
+            removed.forEach{link->
+                FactRow(projects.find{it.id==link.costId}?.let{p.projectLabel(it)}?:r.titles[link.costId]?:word("原费用项目","元の費用項目"),
+                    TravelPrice(link.orderMinor,link.orderCurrency).display())
+            }
+            if(r.links.isNotEmpty())ThemeSection(word("分配到","割り当て先"))
+        }
         r.links.forEach{link->
-            FactRow(projects.single{it.id==link.costId}.title,TravelPrice(link.orderMinor,link.orderCurrency).display())
+            FactRow(p.projectLabel(projects.single{it.id==link.costId}),TravelPrice(link.orderMinor,link.orderCurrency).display())
             if(link.claimMinor>0)FactRow(word("核销已付声明","支払申告と照合"),TravelPrice(link.claimMinor,link.orderCurrency).display())
         }
         ProjectShares(s,r.changes,r.guests)
@@ -323,9 +436,16 @@ private fun showAmountInput(price:TravelPrice,n:Long)=price.copy(minor=n).input(
                 preview=r.copy(request=r.request.copy(release=if(release)selected+u.reserveId else selected-u.reserveId))
             })
         }
-        val next=s.travelTotals(t,p,r.after,members)
-        FactRow(word("预计总额","合計見込み"),cash(totals().total)+" → "+cash(next.total))
-        SheetDock{YButton(word("确认分配","割り当てを確定"),{vm.execute({preview=null;ui.clear()}){vm.travel.commitPayment(r)}},Modifier.testTag("confirm-assignment"),primary=true)}
+        val mode=basis.value?:t.budgetBasis
+        val next=s.travelTotals(t,p,r.after,members,mode)
+        FactRow(basisName(mode)+" · "+word("预计总额","合計見込み"),cash(totals(mode).total)+" → "+cash(next.total))
+        SheetDock{YButton(if(unlink)word("确认解除关联","関連解除を確定")else word("确认分配","割り当てを確定"),{vm.execute({
+            preview=null
+            ui.clear()
+            if(unlink)vm.notifyDone(t.bookId,"已解除费用关联","費用との関連を解除しました"){
+                vm.execute{vm.travel.undoDetach(r)}
+            }
+        }){vm.travel.commitPayment(r)}},Modifier.testTag("confirm-assignment"),primary=true)}
     }}
 }
 

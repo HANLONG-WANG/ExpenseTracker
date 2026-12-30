@@ -90,7 +90,7 @@ internal suspend fun LedgerRepository.writeChange(change:PreparedLedgerChange,cl
     return e.id
 }
 
-internal fun BookSnapshot.reviewState()=copy(book=book.copy(theme="",language=""),draft=null)
+internal fun BookSnapshot.reviewState()=copy(book=book.copy(theme="",language=""),draft=null,repeatInstallmentCards=emptySet())
 
 suspend fun LedgerRepository.previewEntry(bookId:String,draft:EntryDraft):LedgerChangeReview {
     val review=prepareEntryReview(bookId,draft)

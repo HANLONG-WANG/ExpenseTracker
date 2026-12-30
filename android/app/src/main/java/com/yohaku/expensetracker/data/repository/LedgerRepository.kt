@@ -33,7 +33,9 @@ data class BookSnapshot(val book:BookEntity,val accounts:List<AccountEntity>,val
     /** The latest save that may set entry defaults; null when none of a record's saves may. */
     val defaultSaveTimes:Map<String,Long?> = emptyMap(),val legacyDeferredFees:Map<DeferredFeePeriod,Long> = emptyMap(),val cardRules:List<FinancialRuleEntity> = emptyList(),val placeMerchants:List<com.yohaku.expensetracker.data.travel.PlaceMerchant> = emptyList(),
     val sharedPayments:List<SharedPayment> = emptyList(), val ownerParts:List<OwnerPart> = emptyList(), val refundRules:List<RefundRule> = emptyList(), val refundShares:List<RefundShare> = emptyList(),
-    val placeAliases:Map<String,String> = emptyMap()) {
+    val placeAliases:Map<String,String> = emptyMap(),
+    /** Local form preference only. Never infer a cloud command's payment terms from this device. */
+    val repeatInstallmentCards:Set<String> = emptySet()) {
     // Current membership only. Historical coordinates and disclosures use the pinned revision.
     fun placeRoot(id:String?)=placeAliases[id]?:id
     // Lookups are built once per snapshot; per-event scans over thousands of records made every screen quadratic.

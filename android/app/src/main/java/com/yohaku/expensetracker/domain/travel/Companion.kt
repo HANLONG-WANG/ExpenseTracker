@@ -18,6 +18,35 @@ import kotlinx.serialization.Serializable
     }
 }
 
+enum class DuplicateItem { SKIP, MERGE, KEEP }
+
+data class TemplatePreview(val items:List<CheckItem>,val repeated:Set<String>)
+
+/** New ids are allocated once when opening the template. Preserve existing progress and reminder keys. */
+fun Preparation.previewTemplate(incoming:List<CheckItem>,policy:DuplicateItem):TemplatePreview {
+    fun CheckItem.key()=Triple(packing,group.trim().lowercase(),title.trim().lowercase())
+    val rows=items.toMutableList()
+    val first=mutableMapOf<Triple<Boolean,String,String>,Int>()
+    rows.forEachIndexed{i,item->first.putIfAbsent(item.key(),i)}
+    val repeated=mutableSetOf<String>()
+    for(item in incoming){
+        val index=first.getOrPut(item.key()){rows.size}
+        if(index==rows.size)rows+=item
+        else {
+            repeated+=item.id
+            when(policy){
+                DuplicateItem.KEEP->rows+=item
+                DuplicateItem.SKIP->Unit
+                DuplicateItem.MERGE->if(item.packing){
+                    val old=rows[index]
+                    rows[index]=old.copy(quantity=old.quantity+item.quantity)
+                }
+            }
+        }
+    }
+    return TemplatePreview(rows,repeated)
+}
+
 enum class AlertKind(val minutes:Int) { CANCEL(1440),CHECKIN(0),RIDE(30),MEAL(30),OUT(60),SALE(0),FIRST(60),TASK(0),OTHER(30) }
 @Serializable data class AlertRule(val enabled:Boolean,val minutes:Int)
 @Serializable data class Preparation(val items:List<CheckItem> = emptyList(),val enabled:Boolean=false,

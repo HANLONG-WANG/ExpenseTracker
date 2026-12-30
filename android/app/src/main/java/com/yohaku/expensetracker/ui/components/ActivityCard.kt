@@ -39,8 +39,8 @@ internal data class ActivitySummary(val name:String,val start:String,val end:Str
         a.ended||a.deleted->word("结余 ","残額 ")
         else->word("还能花 ","使える額 ")
     }
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-        YText((if(a.deleted)word("原预算 ","元の予算 ")else word("预算 ","予算 "))+budget.display(),size,Modifier.weight(1f),number=true,color=color)
+    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalArrangement=Arrangement.spacedBy(2.dp)) {
+        YText((if(a.deleted)word("原预算 ","元の予算 ")else word("预算 ","予算 "))+budget.display(),size,Modifier.padding(end=8.dp),number=true,color=color)
         YText(remainder+Money(left.currency,kotlin.math.abs(left.minor)).display(),size+1,number=true,color=if(over)t.warm else if(t.id=="objects")Color(0xff6f5638) else t.ink)
     }
 }
@@ -51,35 +51,35 @@ internal data class ActivitySummary(val name:String,val start:String,val end:Str
     val budgetNote=if(a.excluded)word("不计入月预算","月予算に含めない") else word("计入月预算","月予算に含む")
     @Composable fun title(size:Int) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            YText(a.name,size,Modifier.weight(1f,fill=false),lineHeightMultiplier=1.3f)
+            YText(a.name,size,Modifier.weight(1f,fill=false),lineHeightMultiplier=1.3f,maxLines=2,overflow=TextOverflow.Ellipsis)
             YMark("next",Modifier.size(16.dp),t.ink)
         }
     }
     val open=modifier.testTag("activity-card").clickable(role=Role.Button,onClickLabel=word("打开${a.name}","${a.name}を開く"),onClick=onOpen)
     when(t.id) {
-        "magazine"->Column(Modifier.fillMaxWidth().padding(bottom=10.dp).then(open).drawBehind{drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(top=5.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        "magazine"->Column(Modifier.fillMaxWidth().then(open).drawBehind{drawLine(t.ink,Offset(0f,size.height),Offset(size.width,size.height),1.dp.toPx())}.padding(top=3.dp,bottom=13.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(7.dp)) {
                     title(26)
                     YText(a.dates+" · "+budgetNote,12,color=t.muted,lineHeightMultiplier=1.6f)
                 }
-                Box(Modifier.background(Color(0xffe7ecde)).padding(6.dp)){TripArtwork(Modifier.size(78.dp,64.dp))}
+                Box(Modifier.background(Color(0xffe7ecde)).padding(6.dp)){TripArtwork(Modifier.size(60.dp,52.dp))}
             }
             Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 YText(word("已花","支出"),12,Modifier.padding(bottom=6.dp),color=t.muted);YText(a.spent.display(),34,number=true)
             }
             a.budget?.let{BudgetTrack(a.spent.minor,it.minor,1,height=6);ActivityBudgetFigures(a)}
         }
-        "journal"->Box(Modifier.fillMaxWidth().padding(top=18.dp,bottom=14.dp).rotate(-.6f).then(open).background(t.surface).border(1.dp,Color(0xffded2b8))) {
+        "journal"->Box(Modifier.fillMaxWidth().padding(top=10.dp,bottom=3.dp).rotate(-.6f).then(open).background(t.surface).border(1.dp,Color(0xffded2b8))) {
             Box(Modifier.align(Alignment.TopCenter).offset(y=(-10).dp).size(86.dp,20.dp).rotate(-4f).background(Color(0x84b3bba7)))
-            Column(Modifier.padding(start=18.dp,end=18.dp,top=22.dp,bottom=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(start=16.dp,end=16.dp,top=15.dp,bottom=13.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment=Alignment.Top) {
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         YText(a.dates,14,number=true,color=t.warm)
                         title(27)
                         YText(budgetNote,13,color=t.muted)
                     }
-                    TripArtwork(Modifier.size(96.dp,68.dp).rotate(-2f))
+                    TripArtwork(Modifier.size(68.dp,54.dp).rotate(-2f))
                 }
                 Row(Modifier.fillMaxWidth().padding(top=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){YText(word("已花","支出"),15);YText(a.spent.display(),32,number=true,color=t.accent)}
                 a.budget?.let{BudgetTrack(a.spent.minor,it.minor,12);ActivityBudgetFigures(a)}
@@ -87,17 +87,17 @@ internal data class ActivitySummary(val name:String,val start:String,val end:Str
         }
         else->{
             val shape=RoundedCornerShape(17.dp,17.dp,23.dp,23.dp)
-            Box(Modifier.fillMaxWidth().padding(top=30.dp,bottom=20.dp).then(open).background(Color(0xffe4ba85),shape).border(1.dp,Color(0xffcfa471),shape).drawBehind{
+            Box(Modifier.fillMaxWidth().padding(top=20.dp,bottom=10.dp).then(open).background(Color(0xffe4ba85),shape).border(1.dp,Color(0xffcfa471),shape).drawBehind{
                 for(x in listOf(13.dp.toPx(),size.width-20.dp.toPx()))drawRoundRect(Color(0x45bd8e5d),Offset(x,18.dp.toPx()),Size(7.dp.toPx(),size.height-31.dp.toPx()),CornerRadius(5.dp.toPx()))
             }) {
                 SuitcaseHandle(Modifier.align(Alignment.TopCenter).offset(y=(-19).dp).fillMaxWidth(.34f).height(20.dp),Color(0xffbe9564))
                 for(alignment in listOf(Alignment.BottomStart,Alignment.BottomEnd))Box(Modifier.align(alignment).padding(horizontal=29.dp).offset(y=8.dp).size(15.dp,10.dp).background(Color(0xff98704c),RoundedCornerShape(3.dp)))
-                Column(Modifier.fillMaxWidth().padding(start=30.dp,end=30.dp,top=20.dp,bottom=22.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(start=25.dp,end=25.dp,top=14.dp,bottom=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)){title(23);YText(budgetNote,12,color=Color(0xff7b5632))}
-                        TripArtwork(Modifier.size(84.dp,66.dp))
+                        TripArtwork(Modifier.size(66.dp,52.dp))
                     }
-                    Column(Modifier.fillMaxWidth().rotate(-1f).background(Color(0xfffff7e5),RoundedCornerShape(8.dp)).border(1.dp,Color(0xffe5d5b7),RoundedCornerShape(8.dp)).padding(horizontal=14.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Column(Modifier.fillMaxWidth().rotate(-1f).background(Color(0xfffff7e5),RoundedCornerShape(8.dp)).border(1.dp,Color(0xffe5d5b7),RoundedCornerShape(8.dp)).padding(horizontal=12.dp,vertical=9.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                         YText(a.dates,12,number=true,color=Color(0xff8b7452))
                         Row(verticalAlignment=Alignment.Bottom,horizontalArrangement=Arrangement.spacedBy(8.dp)){YText(word("已花","支出"),12,Modifier.padding(bottom=5.dp),color=Color(0xff8b7452));YText(a.spent.display(),28,number=true)}
                         a.budget?.let{BudgetTrack(a.spent.minor,it.minor,14);ActivityBudgetFigures(a,Color(0xff8b7452))}

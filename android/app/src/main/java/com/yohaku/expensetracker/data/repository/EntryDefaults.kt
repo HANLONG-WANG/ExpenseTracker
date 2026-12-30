@@ -84,7 +84,12 @@ fun BookSnapshot.withRememberedCardPayment(d:EntryDraft):EntryDraft {
     // A received payment being turned into a transfer never had a card side, so it starts like a new one.
     if(d.id!=null&&eventById[d.id]?.kind!=EntryKind.INCOME.name)return d.copy(cardBillingMonth=null)
     val last=lastSavedEntry{it.accountId==d.accountId&&it.kind in listOf(EntryKind.EXPENSE.name,EntryKind.TRANSFER.name)}
-    return d.clearCardPayment().copy(cardPaymentChoice=last?.cardPaymentChoice?:accounts.first{it.id==d.accountId}.defaultCardPayment,cardPaymentPeriods=last?.takeIf{it.cardPaymentChoice=="INSTALLMENT"}?.cardPaymentPeriods?.toString().orEmpty())
+    // Templates and recurring rules can explicitly opt into the last payment method.
+    val repeat=d.fromTemplate||d.occurrenceId!=null||d.accountId in repeatInstallmentCards
+    val remembered=last?.takeUnless{it.cardPaymentChoice=="INSTALLMENT"&&!repeat}
+    val choice=remembered?.cardPaymentChoice?:accounts.first{it.id==d.accountId}.defaultCardPayment
+    return d.clearCardPayment().copy(cardPaymentChoice=choice,
+        cardPaymentPeriods=remembered?.takeIf{it.cardPaymentChoice=="INSTALLMENT"}?.cardPaymentPeriods?.toString().orEmpty())
 }
 fun EntryDraft.canSwitchEntryKind()=id==null&&occurrenceId==null&&statementOrigin==null&&kind!=EntryKind.REFUND
 fun EntryDraft.hasManualInput(baseline:EntryDraft?):Boolean {
@@ -104,7 +109,7 @@ fun EntryDraft.transferNeedsReview(sameCurrency:Boolean)=statementOrigin!=null||
 
 /** Changes the form cannot show by itself are previewed; merchant and balance checks are separate. */
 suspend fun LedgerRepository.entryNeedsReview(bookId:String,d:EntryDraft):Boolean {
-    if(d.statementOrigin!=null)return true
+    if(d.statementOrigin!=null||d.cardPaymentChoice=="INSTALLMENT")return true
     if(d.kind==EntryKind.TRANSFER)return d.transferNeedsReview(
         dao.account(bookId,d.accountId?:"")?.currency==dao.account(bookId,d.toAccountId?:"")?.currency)
     val old=d.id?.let{dao.event(bookId,it)}

@@ -73,6 +73,18 @@ internal val LocalPlaceRecord=compositionLocalOf<((EventEntity)->Unit)?>{null}
     val trips by remember(b){vm.travel.dao.observeTrips(b)}.collectAsStateWithLifecycle(emptyList())
     val currency=Currency.valueOf(s.book.currency)
     for((activity,visits) in history.groupBy{it.activityId}){
+        if(activity==null){
+            TravelGroup {
+                YText(word("个人到访","個人の訪問"),LocalYohaku.current.type.section)
+                YList {
+                    for(v in visits){
+                        VisitRow(v,versions,cities,"",open)
+                        YLink(word("移除这次到访","今回の訪問を削除"),{remove(v)},danger=true)
+                    }
+                }
+            }
+            continue
+        }
         val name=s.availableActivities.find{it.id==activity}?.name?:continue
         val owner=trips.find{it.activityId==activity}?:continue
         val here=plan?.takeIf{it.t.tripUuid==owner.tripUuid && it.t.bookId==b}
@@ -98,13 +110,9 @@ internal val LocalPlaceRecord=compositionLocalOf<((EventEntity)->Unit)?>{null}
             YText(name,LocalYohaku.current.type.section)
             YList {
                 for(v in visits){
-                    val old=versions.find{it.id==v.revisionId}
                     val fact=data?.facts?.get(v.id)
                     val actual=listOfNotNull(fact?.arrival,fact?.departure).joinToString("–"){Instant.ofEpochMilli(it).clockAt(v.zoneId)}
-                    val details=listOfNotNull(cities.find{it.id==v.cityId}?.displayName(),old?.fields?.name,
-                        old?.fields?.address,v.note).filter{it.isNotBlank()}.joinToString(" · ")
-                    YListRow(v.date,Modifier.testTag("place-visit-"+v.id),value=actual,note=details,
-                        openLabel=word("当时的地点资料","訪問時の場所情報"),onClick={open(v)})
+                    VisitRow(v,versions,cities,actual,open)
                     data?.spending?.filter{it.visitId==v.id}?.forEach{spend(it.point)}
                     if(here!=null)YLink(word("移除这次到访","今回の訪問を削除"),{remove(v)},danger=true)
                 }
@@ -115,4 +123,12 @@ internal val LocalPlaceRecord=compositionLocalOf<((EventEntity)->Unit)?>{null}
             }
         }
     }
+}
+
+@Composable private fun VisitRow(v:Visit,versions:List<PlaceRevision>,cities:List<City>,actual:String,open:(Visit)->Unit){
+    val old=versions.find{it.id==v.revisionId}
+    val details=listOfNotNull(cities.find{it.id==v.cityId}?.displayName(),old?.fields?.name,
+        old?.fields?.address,v.note).filter{it.isNotBlank()}.joinToString(" · ")
+    YListRow(v.date,Modifier.testTag("place-visit-"+v.id),value=actual,note=details,
+        openLabel=word("当时的地点资料","訪問時の場所情報"),onClick={open(v)})
 }

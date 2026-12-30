@@ -8,7 +8,14 @@ import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 
 data class ActivityInput(val name:String,val start:String,val end:String,val budget:Money?,val categoryBudgets:Map<String,Money> = emptyMap(),val excludeMonthly:Boolean=false,val ended:Boolean=false,val id:String?=null,val newTrip:TripSettings?=null,val shift:Boolean=false)
-data class ActivityReview(val snapshot:BookSnapshot,val after:BookSnapshot,val activity:ActivityEntity,val budgets:List<ActivityBudgetEntity>,val withdrawn:List<OccurrenceEntity>,val months:List<Pair<BudgetProjection,BudgetProjection>>,val trip:Trip?=null,val newTrip:TripSettings?=null,val shift:Boolean=false)
+data class ActivityReview(val snapshot:BookSnapshot,val after:BookSnapshot,val activity:ActivityEntity,val budgets:List<ActivityBudgetEntity>,val withdrawn:List<OccurrenceEntity>,val months:List<Pair<BudgetProjection,BudgetProjection>>,val trip:Trip?=null,val newTrip:TripSettings?=null,val shift:Boolean=false) {
+    internal val dateImpact by lazy {
+        val old=snapshot.activities.firstOrNull{it.id==activity.id}
+        if(old!=null && (old.startDate!=activity.startDate || old.endDate!=activity.endDate))
+            snapshot.activityRecordCounts(activity).takeIf{it.hasOutsidePayments}
+        else null
+    }
+}
 data class ReserveInput(val activityId:String,val name:String,val date:String,val amount:Money,val accountId:String?=null,val accountAmount:Money?=null,val occurrenceId:String?=null,val id:String?=null)
 data class ReserveReview(val snapshot:BookSnapshot,val reserve:ActivityReserveEntity,val months:List<Pair<BudgetProjection,BudgetProjection>>)
 

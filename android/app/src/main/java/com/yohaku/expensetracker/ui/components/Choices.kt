@@ -133,7 +133,7 @@ import com.yohaku.expensetracker.ui.theme.*
                 else->Modifier.background(if(selected)t.surface else t.ink,CircleShape)
             }
             Box(Modifier.clearAndSetSemantics{}.sizeIn(minWidth=23.dp,minHeight=23.dp).then(badge),contentAlignment=Alignment.Center) {
-                YText(label.substring(Character.offsetByCodePoints(label,label.length,-1)),13,color=if(t.id=="magazine"&&!selected)t.surface else t.ink,lineHeightMultiplier=1.2f)
+                YText(friendMonogram(label),13,color=if(t.id=="magazine"&&!selected)t.surface else t.ink,lineHeightMultiplier=1.2f)
             }
         }
         YText(if(journal&&selected)"✓ $label"else label,t.type.body,color=if(selected&&!journal)t.surface else if(!enabled)t.muted else if(selected)t.accent else t.ink,lineHeightMultiplier=1.4f)
@@ -154,7 +154,7 @@ import com.yohaku.expensetracker.ui.theme.*
 
 data class YMenuItem(val label:String,val tag:String,val danger:Boolean=false,val enabled:Boolean=true,val onClick:()->Unit)
 /** Secondary actions of one item behind a ⋯ mark; the menu hangs from the mark and closes on an outside tap or Back. */
-@Composable fun YMenuButton(label:String,items:List<YMenuItem>,modifier:Modifier=Modifier) {
+@Composable fun YMenuButton(label:String,items:List<YMenuItem>,modifier:Modifier=Modifier,sectionStarts:Map<String,String> = emptyMap()) {
     var open by remember{mutableStateOf(false)}
     val t=LocalYohaku.current;val journal=t.id=="journal";val objects=t.id=="objects"
     Box(modifier) {
@@ -164,11 +164,19 @@ data class YMenuItem(val label:String,val tag:String,val danger:Boolean=false,va
             val position=remember(density){with(density){MenuPosition(8.dp.roundToPx())}}
             Popup(position,{open=false},PopupProperties(focusable=true)) {
                 val shape=RoundedCornerShape(if(objects)15.dp else 0.dp)
-                Box(Modifier.padding(6.dp).then(if(journal)Modifier.rotate(-.6f)else Modifier).testTag("menu")) {
-                    Box(Modifier.matchParentSize().offset(x=if(objects)0.dp else 3.dp,y=if(objects)4.dp else 3.dp).background(if(objects)Color(0x38b48e60)else if(journal)Color(0x30927850)else t.soft,shape))
+                // Keep the scroll viewport axis-aligned so the first/last action can be brought fully into view.
+                Box(Modifier.padding(6.dp).testTag("menu")) {
+                    Box(Modifier.matchParentSize().then(if(journal)Modifier.rotate(-.6f)else Modifier).offset(x=if(objects)0.dp else 3.dp,y=if(objects)4.dp else 3.dp).background(if(objects)Color(0x38b48e60)else if(journal)Color(0x30927850)else t.soft,shape))
                     val edge=if(journal)Modifier.drawBehind{drawRect(Color(0xffb6b39a),style=Stroke(1.dp.toPx(),pathEffect=paperDash()))}else Modifier.border(1.dp,if(objects)Color(0xffdec39c)else t.ink,shape)
-                    Column(Modifier.width(IntrinsicSize.Max).widthIn(min=150.dp,max=260.dp).semantics{paneTitle=label}.background(if(objects)Color(0xfffff9ed)else if(journal)Color(0xfffff8e4)else t.surface,shape).then(edge).padding(horizontal=if(objects)7.dp else 14.dp,vertical=if(objects)7.dp else 2.dp)) {
+                    val menuHeight=androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp*.8f
+                    Column(Modifier.width(IntrinsicSize.Max).widthIn(min=150.dp,max=260.dp).heightIn(max=menuHeight)
+                        .semantics{paneTitle=label}.background(if(objects)Color(0xfffff9ed)else if(journal)Color(0xfffff8e4)else t.surface,shape)
+                        .then(edge).verticalScroll(rememberScrollState()).padding(horizontal=if(objects)7.dp else 14.dp,vertical=if(objects)7.dp else 2.dp)) {
                         items.forEachIndexed{index,item->
+                            sectionStarts[item.tag]?.let{title->
+                                YText(title,t.type.label,Modifier.padding(top=if(index==0)6.dp else 14.dp,bottom=4.dp).semantics{heading()},
+                                    color=if(item.danger)t.danger else if(journal)t.warm else t.accent,bold=true)
+                            }
                             val row=if(objects)Modifier.padding(vertical=2.dp).background(if(item.danger)Color(0xfffbe9dc)else Color(0xfff6ead6),RoundedCornerShape(10.dp)).padding(horizontal=12.dp)
                                 else Modifier.drawBehind{if(index>0)drawLine(t.line,Offset.Zero,Offset(size.width,0f),1.dp.toPx(),pathEffect=if(journal)paperDash()else null)}
                             Box(Modifier.fillMaxWidth().testTag(item.tag).clickable(enabled=item.enabled,role=Role.Button){open=false;item.onClick()}.then(row).heightIn(min=46.dp),contentAlignment=Alignment.CenterStart){

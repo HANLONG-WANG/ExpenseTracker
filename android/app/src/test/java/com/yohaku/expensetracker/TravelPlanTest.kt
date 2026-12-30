@@ -10,6 +10,41 @@ class TravelPlanTest {
     private fun at(time:String,day:String=date,z:String=zone)=Stamp(day,time,z).confirmed()
     private val days=(8..11).map{DayPlan("2027-02-"+it.toString().padStart(2,'0'),zone=zone)}
     private fun yen(n:Long)=TravelPrice(n,"JPY")
+    @Test fun transferKeepsInternalWalkAndDetectsClockReversalAcrossUnknownLeg(){
+        val next=days[1].date
+        val a=Stop(date=date,title="A",time="18:40",minutes=10)
+        val b=Stop(date=date,title="B",minutes=5)
+        val c=Stop(date=next,title="C",time="18:58",minutes=20)
+        val walk=Move(a.id,b.id,minutes=8,date=date)
+        val cost=Cost(walk.id,"Walk",Quote(yen(200)).allocate(listOf("me"),"me"),dates=listOf(date))
+        val original=Itinerary(days,listOf(a,b,c),listOf(walk),listOf(cost))
+        val selected=setOf(a.id,b.id)
+        val moved=original.transfer(selected,next)
+        assertEquals(walk.copy(date=next),moved.moves.single())
+        assertEquals(200L,moved.total(next).total)
+        assertEquals(0L,moved.total(date).total)
+        assertEquals(a.id,moved.times(next).clockConflicts().single().second.stop.id)
+        val pending=original.transfer(selected,next,timing=TransferTime.UNSET)
+        assertNull(pending.stops(next)[1].time)
+        assertEquals(10,pending.stops(next)[1].minutes)
+        val swapped=original.swap(date,next)
+        assertEquals(walk.copy(date=next),swapped.moves.single())
+        assertEquals(200L,swapped.total(next).total)
+        val service=walk.copy(departure=at("18:51"),arrival=at("18:59"))
+        assertFalse(original.copy(moves=listOf(service)).transfer(selected,next).moves.single().active)
+    }
+
+    @Test fun transferRecalculatesKnownArrivalsAndIgnoresStorageOrderInReview(){
+        val a=Stop(date=date,title="A",time="08:00",minutes=20)
+        val b=Stop(date=date,title="B",time="09:00",minutes=10)
+        val walk=Move(a.id,b.id,minutes=5,date=date)
+        val plan=Itinerary(days,listOf(a,b),listOf(walk,walk.copy(id=newKey(),active=false)))
+        assertTrue(plan.samePlan(plan.copy(moves=plan.moves.reversed())))
+        assertFalse(plan.samePlan(plan.copy(nodes=plan.nodes.reversed())))
+        val earlier=plan.transfer(setOf(b.id),date,timing=TransferTime.RECALCULATE)
+        assertEquals("08:25",earlier.nodes.last().time)
+    }
+
     @Test fun fixedLunchAndMissingLink(){
         val a=Stop(date=date,title="運河",time="09:37",minutes=60)
         val b=Stop(date=date,title="菓子",minutes=40)
@@ -80,11 +115,28 @@ class TravelPlanTest {
         assertEquals(listOf("出発地",""),areas(train.copy(destination="c",destinationRev=null)))
     }
 
+    @Test fun importedBusKeepsPayerAndTermsWhenOnlyItsTimingChanges(){
+        val a=Stop(date=date,title="A")
+        val b=Stop(date=date,title="B")
+        val bus=Move(a.id,b.id,mode="BUS",minutes=75,fares=mapOf("CASH" to yen(680)),selected="CASH")
+        // Copied and cloud-created costs have a payer in their portions even with UNKNOWN mode.
+        val q=Quote(yen(680)).allocate(listOf("me","guest"),"me",shares=mapOf("me" to 500L,"guest" to 180L))
+        val cost=Cost(bus.id,"A → B",q,dates=listOf(date),related=listOf(b.id),committed=true)
+        val p=Itinerary(days,listOf(a,b),costs=listOf(cost),basis="PAID").withMove(bus)
+        assertEquals("me",q.payerChoice)
+        val edited=p.editMove(bus.copy(buffer=5),updatePrice=false){error("Timing cannot reprice the bus")}
+        assertSame(cost,edited.costs.single())
+        assertEquals(680L,edited.departureEstimate("me"))
+        val revised=edited.editMove(bus,updatePrice=true){cost.copy(category="transport",committed=false,dates=emptyList(),related=emptyList())}
+        assertEquals(cost.copy(category="transport"),revised.costs.single())
+    }
+
     @Test fun declarationsSharesAndPass(){
         val q=Quote(yen(45000)).allocate(listOf("a","b"),"a",10000,10000)
         val cost=Cost("order","hotel",q,committed=true)
         assertEquals(CostSummary(0,35000,10000,0,0),listOf(cost).summary("JPY"))
         val each=Quote(yen(5000),2,true,mode="EACH").allocate(listOf("a","b"),null)
+        assertEquals("EACH",each.payerChoice)
         assertEquals(listOf(5000L,5000L),each.portions.map{it.minor})
         val pass=Ticket(name="Pass",type="PASS",uses=listOf(UsePass("a","me",yen(2200),yen(400),1),
             UsePass("b","me",yen(3000),null,1),UsePass("c","me",yen(2000),null)))

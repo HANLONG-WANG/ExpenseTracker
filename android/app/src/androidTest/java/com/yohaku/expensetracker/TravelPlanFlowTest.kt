@@ -157,6 +157,7 @@ class TravelPlanFlowTest {
                 tap("plan-day");waitFor("day-preview")
                 shot("$theme-$language-day");tap("sheet-close")
                 tap("leg-"+cake.id);waitFor("move-preview")
+                ui.onNodeWithTag("move-preview").assertIsNotEnabled()
                 shot("$theme-$language-leg")
                 if(theme=="magazine"){
                     tap(if(ja)"select-trigger-採用する運賃" else "select-trigger-采用票价")

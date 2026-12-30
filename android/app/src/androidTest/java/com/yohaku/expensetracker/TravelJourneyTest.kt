@@ -92,6 +92,37 @@ class TravelJourneyTest {
         finally {vm.viewModelScope.cancel();scope.cancel();db.close();path.delete();media.deleteRecursively()}
     }
 
+    @Test fun selectedDaySurvivesTabChangeAndEntry()=withLedger{repo,vm,prefs,_->
+        ui.setContent{NativeApp(vm,haptics=RecordingHapticOutput())}
+        for((theme,language) in testLooks(this@TravelJourneyTest)){
+            val b=repo.createBook("旅",Currency.JPY,theme,language)
+            repo.dao.putBook(repo.dao.book(b)!!.copy(initialized=true))
+            repo.setActivityMode(b,true)
+            val a=repo.saveActivity(b,"冬の北海道","2027-02-08","2027-02-10",Money(Currency.JPY,58000),true)
+            val r=vm.travel
+            val city=Cities.catalog(b)[1]
+            assertTrue(r.commit(r.preview(b,a,TripAction.SAVE,TripSettings("Asia/Tokyo",cities=listOf(city),guests=1))))
+            prefs.select(b)
+            ui.waitUntil(12000){(vm.state.value as? AppState.Ready)?.snapshot?.book?.id==b}
+            ui.runOnIdle{vm.navigate("life")}
+            val look="$theme-$language"
+            ui.waitUntil(10000){ui.onAllNodesWithTag("activity-open-$a").fetchSemanticsNodes().isNotEmpty()}
+            shot("$look-life")
+            tap("activity-open-$a")
+            ui.waitUntil(10000){ui.onAllNodesWithTag("trip-checklist").fetchSemanticsNodes().isNotEmpty()}
+            shot("$look-overview")
+            tap("nav-plan");tap("day-2");tap("nav-fees")
+            shot("$look-fees")
+            tap("nav-overview");tap("nav-add")
+            shot("$look-add")
+            tap("trip-entry")
+            ui.waitUntil(10000){vm.entry.value?.activityId==a}
+            assertEquals("2027-02-09",vm.entry.value!!.date)
+            ui.runOnIdle{vm.leaveEntry(b,false,"life")}
+            ui.waitUntil(10000){vm.entry.value==null&&!vm.busy.value}
+        }
+    }
+
     @Test fun journey()=withLedger{repo,vm,prefs,media->
         fun waitFor(tag:String)=ui.waitUntil(12000){
             check(vm.error.value==null){vm.error.value.toString()}

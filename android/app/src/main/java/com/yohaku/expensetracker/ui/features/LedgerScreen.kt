@@ -19,6 +19,7 @@ import com.yohaku.expensetracker.data.db.EventEntity
 import com.yohaku.expensetracker.data.db.ReceiptItemDocumentEntity
 import com.yohaku.expensetracker.data.repository.BookSnapshot
 import com.yohaku.expensetracker.data.repository.accountMoney
+import com.yohaku.expensetracker.data.repository.netExpense
 import com.yohaku.expensetracker.data.repository.accountEventPostings
 import com.yohaku.expensetracker.data.repository.ledgerSearch
 import com.yohaku.expensetracker.data.repository.receiptProductNames
@@ -49,7 +50,13 @@ import java.time.YearMonth
     val category=s.path(e.categoryId)
     val categoryTitle=accountHistory&&e.merchant.isBlank()&&category.isNotBlank()&&kind in listOf(EntryKind.EXPENSE,EntryKind.INCOME)
     val accountDelta=displaySide.takeIf{it.isNotEmpty()}?.sumOf{it.deltaMinor}
-    val money=if(accountDelta!=null)Money(Currency.valueOf(displaySide.first().currency),if(accountDelta<0)Math.negateExact(accountDelta)else accountDelta)else s.accountMoney(e)
+    // Activity totals follow the purchase day in the book currency. Account history shows actual postings.
+    val money=when {
+        activityExpense->Money(Currency.valueOf(s.book.currency),s.netExpense(e))
+        accountDelta!=null->Money(Currency.valueOf(displaySide.first().currency),if(accountDelta<0)Math.negateExact(accountDelta)else accountDelta)
+        else->s.accountMoney(e)
+    }
+    val showOriginal=if(activityExpense)e.currency!=s.book.currency else settlement!=null&&settlement.accountCurrency!=e.currency
     val journal=t.id=="journal";val objects=t.id=="objects"
     val categoryIcon=e.categoryId?.takeIf{kind==EntryKind.EXPENSE||kind==EntryKind.INCOME}?.let{resolveCategoryIcon(it,s.categories)}
     val rowShape=RoundedCornerShape(13.dp)
@@ -73,12 +80,18 @@ import java.time.YearMonth
                 if(transfer!=null)YText(when{transfer.fromConfirmed&&transfer.toConfirmed->word("两端已确认","両側確認済");transfer.fromConfirmed->word("在途","送金中");transfer.toConfirmed->word("转出待确认","出金確認待ち");else->word("计划","予定")},if(journal)12 else 11,color=t.warm)
                 else if(settlement?.confirmed==false)YText(if(kind==EntryKind.REFUND)word("待到账","未入金")else word("换算待确认","換算未確定"),if(journal)12 else 11,color=t.warm)
                 else if(kind==EntryKind.REFUND&&settlement?.confirmed==true)YText(word("已到账","入金済"),if(journal)12 else 11,color=t.accent)
-                if(settlement!=null&&settlement.accountCurrency!=e.currency)YText(Money(Currency.valueOf(e.currency),e.amountMinor).display(),if(journal)12 else 11,color=t.muted)
+                if(activityExpense&&s.confirmedRefunds[e.id].orEmpty().isNotEmpty()) {
+                    val original=Money(Currency.valueOf(e.currency),e.amountMinor).display()
+                    val returned=Money(money.currency,e.baseMinor-money.minor).display()
+                    YText(word("原价 $original · 已退 $returned","元の金額 $original · 返金済み $returned"),if(journal)12 else 11,color=t.accent)
+                } else if(showOriginal)YText(Money(Currency.valueOf(e.currency),e.amountMinor).display(),if(journal)12 else 11,color=t.muted)
                 if(matchedProducts.isNotEmpty())ReceiptProductHint(matchedProducts,Modifier.padding(top=if(objects)6.dp else 5.dp).testTag("event-products-"+e.id))
             }
             Column(Modifier.widthIn(max=170.dp),horizontalAlignment=Alignment.End) {
                 // Card purchases increase debt and refunds reduce it, but rows show the transaction direction.
                 val sign=when {
+                    activityExpense&&money.minor==0L->""
+                    activityExpense&&money.minor<0L->"+"
                     kind==EntryKind.EXPENSE->"−"
                     kind==EntryKind.REFUND->"+"
                     payment!=null->""
@@ -87,7 +100,8 @@ import java.time.YearMonth
                     kind==EntryKind.REPAYMENT->"−"
                     else->"+"
                 }
-                YText(sign+money.display(),if(objects)19 else 23,number=true,weight=if(objects)androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,letterSpacing=if(journal)-1f else if(objects)-.6f else 0f,lineHeightMultiplier=if(journal)34f/23 else if(objects)27f/19 else 26f/23,cssLineBox=true)
+                val magnitude=if(activityExpense&&money.minor<0L)money.copy(minor=Math.negateExact(money.minor)) else money
+                YText(sign+magnitude.display(),if(objects)19 else 23,number=true,weight=if(objects)androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.Normal,letterSpacing=if(journal)-1f else if(objects)-.6f else 0f,lineHeightMultiplier=if(journal)34f/23 else if(objects)27f/19 else 26f/23,cssLineBox=true)
                 val accountLabel=when {
                     !accountHistory->s.accounts.find{it.id==(accountId?:e.accountId)}?.name
                     transfer!=null&&e.merchant.isNotBlank()->s.accounts.find{it.id==if(accountId==e.accountId)transfer.toAccountId else e.accountId}?.name

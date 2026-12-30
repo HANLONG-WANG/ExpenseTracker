@@ -18,7 +18,8 @@ enum class ImportMode { RESTORE, COPY, MERGE, ALTERNATIVE, LIBRARY }
 data class ImportOptions(val book:String,val mode:ImportMode,val target:Trip?=null,val start:String="",val end:String="",
     val choices:Map<String,Boolean> = emptyMap(),val categories:Map<String,String> = emptyMap(),
     val friends:Map<String,String> = emptyMap(),val merchants:Map<String,String> = emptyMap(),val rate:String="",
-    val copy:CopyOptions=CopyOptions(),val version:String=CURRENT,val independent:Boolean=false,val rates:Map<String,String> = emptyMap())
+    val copy:CopyOptions=CopyOptions(),val version:String=CURRENT,val independent:Boolean=false,val rates:Map<String,String> = emptyMap(),
+    val attachActivity:String?=null)
 @Serializable internal data class IdMap(val people:Map<String,String> = emptyMap(),val places:Map<String,String> = emptyMap(),
     val revisions:Map<String,String> = emptyMap(),val files:Map<String,String> = emptyMap(),val cities:Map<String,String> = emptyMap(),
     val categories:Map<String,String> = emptyMap())
@@ -26,13 +27,14 @@ data class ImportOptions(val book:String,val mode:ImportMode,val target:Trip?=nu
     val created:Boolean,val editions:Map<String,String>,val addedPlaces:List<String>,val addedFiles:List<String>,val revision:Long,
     val activityHash:String,val addedFavorites:List<String> = emptyList(),val inverse:TravelInverse?=null,
     val pending:Set<String> = emptySet(),val editionsBySource:Map<String,String> = emptyMap(),
-    val settingsBefore:ImportSettings?=null,val settingsAfter:ImportSettings?=null,val unknown:Set<String> = emptySet())
+    val settingsBefore:ImportSettings?=null,val settingsAfter:ImportSettings?=null,val unknown:Set<String> = emptySet(),
+    val attached:Boolean=false)
 @ConsistentCopyVisibility
 data class ImportReview internal constructor(val source:TripPackage,val options:ImportOptions,val before:TravelWork,
     val after:TravelWork,val differences:List<TravelDifference>,internal val ids:IdMap,internal val create:ActivityReview?,
     internal val mapped:Map<TripEdition,Itinerary>,internal val baseline:TravelWork,val batch:String,val targetCurrency:String,internal val operation:TravelOperation?=null,internal val resultId:String?=null,internal val selectionRevision:Int=0,internal val localId:String?=null,internal val returnedPackage:Boolean=false,
     internal val scope:MergeScope?=null,internal val priorReceipt:String?=null,internal val unknown:Set<String> = emptySet(),
-    internal val placeRoots:Map<String,String> = emptyMap()){
+    internal val placeRoots:Map<String,String> = emptyMap(),internal val attach:TripReview?=null){
     val nothingSelected get()=scope!=null&&options.mode==ImportMode.MERGE&&(differences.none{it.take&&!it.omitted}||
         before==after&&scope.places.isEmpty()&&scope.favorites.isEmpty()&&scope.files.isEmpty()&&scope.versions.isEmpty()&&scope.prior==scope.next)
 }
@@ -112,12 +114,22 @@ suspend fun TravelRepository.reviewImport(source:TripPackage,opt:ImportOptions,s
         require(input?.toBigDecimalOrNull()?.signum()==1){"请填写汇率 / レートを入力してください · $code → $currency"}
         return RateQuote(currency,requireNotNull(input),start)
     }
-    val budget=h.budgetMinor?.takeIf{!copy||opt.copy.budget}?.let{
+    val budget=h.budgetMinor?.takeIf{opt.attachActivity==null&&(!copy||opt.copy.budget)}?.let{
         if(currency==h.currency)it else if(target==null)rate(h.currency).convert(TravelPrice(it,h.currency)) else null
     }
-    val create=if(target!=null)null else ledger.previewActivity(b,ActivityInput(h.name,start,end,budget?.let{Money(Currency.valueOf(currency),it)},
-        newTrip=TripSettings(h.defaultZone,h.budgetBasis,cities,h.members.size-1-friends.size,h.mode,h.startTime,h.stay,h.walk,h.walking,
-            friends=friends.values.toList())))
+    val settings=TripSettings(h.defaultZone,h.budgetBasis,cities,h.members.size-1-friends.size,h.mode,h.startTime,h.stay,h.walk,h.walking,
+        friends=friends.values.toList())
+    val attach=opt.attachActivity?.let{a->
+        require(opt.mode==ImportMode.RESTORE&&submitted==null)
+        require(snapshot.availableActivities.any{it.id==a&&!it.ended&&it.startDate==start&&it.endDate==end}&&dao.trip(b,a)==null){
+            "请选择日期一致且未开启旅行的普通活动 / 同じ期間で旅を設定していないシーンを選んでください"}
+        // Enable the plan without replacing the activity's roster, budgets or financial history.
+        val participants=snapshot.participants.filter{it.activityId==a}.map{it.friendId}
+        require(friends.values.all{it in participants}){"请选择活动中的朋友 / シーンに参加している友達を選んでください"}
+        preview(b,a,TripAction.SAVE,settings.copy(friends=null))
+    }
+    val create=if(target!=null||attach!=null)null else ledger.previewActivity(b,ActivityInput(h.name,start,end,
+        budget?.let{Money(Currency.valueOf(currency),it)},newTrip=settings))
     val existing=target?.let{dao.members(b,it.activityId)}.orEmpty()
     val members=h.members.mapIndexed{i,id->id to when{
         target==null->id
@@ -204,7 +216,7 @@ suspend fun TravelRepository.reviewImport(source:TripPackage,opt:ImportOptions,s
     val accepted=if(current==null||submitted!=null)next else merge.baseline.let{it.copy(plan=it.plan.withoutFiles(rejected))}
     ImportReview(source,opt,before,next,differences,mappings,create,mapped.mapValues{it.value.withoutFiles(rejected)},accepted,uid(),currency,
         returnedPackage=submitted!=null,scope=scope,priorReceipt=previousRow?.id,unknown=merge.unknown,
-        placeRoots=h.places.map{mappings.places.getValue(it.uid)}.distinct().associateWith{places.canonical(b,it)})
+        placeRoots=h.places.map{mappings.places.getValue(it.uid)}.distinct().associateWith{places.canonical(b,it)},attach=attach)
 }
 
 private suspend fun TravelRepository.installPlaces(t:Trip,review:ImportReview):Pair<List<String>,List<String>>{
@@ -278,7 +290,7 @@ private suspend fun TravelRepository.installFiles(t:Trip,review:ImportReview,mov
             ledger.dao.putFile(row)
             row
         }
-        val kind=if(asset.kind=="COVER"&&review.create==null)"PHOTO" else asset.kind
+        val kind=if(asset.kind=="COVER"&&review.options.target!=null)"PHOTO" else asset.kind
         places.attach(Asset(b,id,fileId=blob?.id,text=if(asset.text)path.readText()else null,activityId=a,
             placeId=review.ids.places[asset.place],date=asset.date,kind=kind,originalName=asset.name,mime=asset.mime,
             origin=asset.origin,uses=asset.uses,attribution=asset.attribution,createdAt=ledger.clock.millis(),requestId=review.batch,position=index))
@@ -337,9 +349,14 @@ private suspend fun TravelRepository.writeImport(review:ImportReview,trial:Boole
             }
             require(review.placeRoots.all{(id,root)->places.canonical(b,id)==root}){
                 "地点已合并，请重新核对 / 場所が統合されました。再度ご確認ください"}
-            val creation=review.create
-            if(creation!=null)require(ledger.commitActivity(creation)){"${h.name} · 活动已变化，请重新核对 / シーンが変わりました。確認し直してください"}
-            val a=creation?.activity?.id?:requireNotNull(opt.target).activityId
+            val creation=review.create?.activity?:review.attach?.activity
+            val approved=when{
+                review.create!=null->ledger.commitActivity(review.create)
+                review.attach!=null->commit(review.attach)
+                else->true
+            }
+            require(approved){"${h.name} · 活动已变化，请重新核对 / シーンが変わりました。確認し直してください"}
+            val a=creation?.id?:requireNotNull(opt.target).activityId
             val t=editableTrip(b,a)
             require(creation!=null||t==opt.target&&readWork(t)==review.before.plan&&(dao.preparation(b,a)?.read()?:Preparation())==review.before.prep&&ledger.dao.activity(b,a)?.ended==false){"行程已变更 / 旅程が変更されました"}
             // An unchanged package asset is evidence of the submission, not a request to
@@ -406,9 +423,9 @@ private suspend fun TravelRepository.writeImport(review:ImportReview,trial:Boole
             val after=TravelWork(readWork(updated),dao.preparation(b,a)?.read()?:Preparation())
             val editions=plans.editions(b,a).filter{it.id !in prior&&it.id!=CURRENT}.associate{it.id to digest(encoded(plans.load(b,a,it.id).decode()))}
             val payload=ImportedBatch(review.ids.copy(people=roster),before,after,if(creation!=null)after else review.baseline,
-                creation!=null,editions,newPlaces,newFiles,updated.revision,ledger.dao.activity(b,a)!!.signature(),newFavorites,
+                review.create!=null,editions,newPlaces,newFiles,updated.revision,ledger.dao.activity(b,a)!!.signature(),newFavorites,
                 pending=metadata?.pending.orEmpty(),editionsBySource=metadata?.knownVersions?:review.mapped.keys.associate{it.uid to it.part},
-                settingsBefore=metadata?.prior,settingsAfter=metadata?.next,unknown=review.unknown)
+                settingsBefore=metadata?.prior,settingsAfter=metadata?.next,unknown=review.unknown,attached=review.attach!=null)
             val row=ExchangeRow(b,review.batch,m.tripUuid,t.tripUuid,a,m.exportId,m.rootHash,opt.mode.name,ledger.clock.millis(),
                 h.name,"APPLIED",storeCommandJson(commandJson.encodeToString(payload)))
             require(row.payload.toByteArray().size<1_800_000){"单次变更过大，请分批 / 変更量が多いため分割してください"}
@@ -458,15 +475,18 @@ suspend fun TravelRepository.undoExchange(row:ExchangeRow) {
             require(versions.any{it.id==id}&&digest(encoded(plans.load(b,a,id).decode()))==hash){conflict}
         }
         require(batch.addedPlaces.none{places.hasAlias(b,it)}){conflict}
-        if(batch.created){
+        if(batch.created||batch.attached){
             val s=ledger.snapshot(ledger.dao.book(b)!!).first()
-            require(t.revision==batch.revision&&live==batch.after&&s.features?.activeActivityId!=a&&
-                s.eventActivities.none{it.activityId==a}&&s.reserves.none{it.activityId==a}&&s.treats.none{it.activityId==a}&&
-                s.sharedPayments.none{it.activityId==a}&&s.draft?.travelPayment?.activity!=a&&dao.home(b).first()?.selectedActivityId!=a&&
+            val removableActivity=s.features?.activeActivityId!=a&&s.eventActivities.none{it.activityId==a}&&
+                s.reserves.none{it.activityId==a}&&s.treats.none{it.activityId==a}&&s.sharedPayments.none{it.activityId==a}
+            require(t.revision==batch.revision&&live==batch.after&&(batch.attached||removableActivity)&&
+                s.sharedPayments.none{it.tripId==a}&&s.draft?.travelPayment?.activity!=a&&dao.home(b).first()?.selectedActivityId!=a&&
                 versions.none{it.id!=CURRENT&&it.id !in batch.editions&&it.reason!="DEPARTURE"}){conflict}
             dao.purge(b,a)
-            ledger.dao.participants(b,a).forEach{ledger.dao.removeParticipant(b,a,it.friendId)}
-            exchange.removeActivity(b,a)
+            if(!batch.attached){
+                ledger.dao.participants(b,a).forEach{ledger.dao.removeParticipant(b,a,it.friendId)}
+                exchange.removeActivity(b,a)
+            }
         }else{
             val result=WorkMerger(emptyMap(),undo=true).run(batch.after,live,batch.before).result
             val p=result.plan

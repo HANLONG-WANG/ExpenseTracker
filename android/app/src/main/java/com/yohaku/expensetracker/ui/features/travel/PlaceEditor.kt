@@ -115,33 +115,58 @@ internal fun PlanUi.suggestedCity()=if(day.city==null)cities.singleOrNull() else
     }
 }
 
-@Composable internal fun VisitEditor(vm:AppViewModel,p:Place,t:Trip,versions:List<PlaceRevision>,close:()->Unit,initialRevision:String=p.currentRevisionId) {
-    val day=LocalTravelDay.current
+@Composable internal fun VisitEditor(vm:AppViewModel,p:Place,t:Trip?,versions:List<PlaceRevision>,close:()->Unit,
+    initialRevision:String=p.currentRevisionId,saved:()->Unit=close) {
+    val day=LocalTravelDay.current?.takeIf{t!=null && it.isNotBlank()}
     val cities by remember(p.bookId){vm.travel.dao.cities(p.bookId)}.collectAsStateWithLifecycle(emptyList())
+    val state by vm.state.collectAsStateWithLifecycle()
+    val snapshot=(state as? AppState.Ready)?.snapshot?.takeIf{it.book.id==p.bookId}
+    val trips by remember(p.bookId){vm.travel.dao.observeTrips(p.bookId)}.collectAsStateWithLifecycle(emptyList())
+    val options=trips.filter{it.enabled}.mapNotNull{trip->
+        snapshot?.availableActivities?.find{it.id==trip.activityId}?.let{a->trip to (a.name+" · "+a.startDate)}
+    }.sortedByDescending{it.first.reviewedStart}
+    var activity by rememberSaveable{mutableStateOf(t?.activityId.orEmpty())}
+    val owner=if(t!=null)t else options.find{it.first.activityId==activity}?.first
+    val zone=owner?.defaultZone?:ZoneId.systemDefault().id
     var selected by rememberSaveable{mutableStateOf<String?>(null)}
     val city=selected?.let{Json.decodeFromString<City>(it)}?:cities.find{it.id==p.cityId}
     var choosing by rememberSaveable{mutableStateOf(false)}
-    val today=LocalDate.now(vm.repository.clock.withZone(ZoneId.of(city?.zoneId?:t.defaultZone))).toString()
+    val today=LocalDate.now(vm.repository.clock.withZone(ZoneId.of(city?.zoneId?:zone))).toString()
     var chosen by rememberSaveable{mutableStateOf<String?>(null)}
-    val date=chosen?:day?:today.coerceIn(t.reviewedStart,t.reviewedEnd)
-    val outside=date !in t.reviewedStart..t.reviewedEnd
-    var confirmed by rememberSaveable(date,city?.id,t.reviewedStart,t.reviewedEnd){mutableStateOf(false)}
+    val date=chosen?:day?:t?.let{today.coerceIn(it.reviewedStart,it.reviewedEnd)}?:today
+    val outside=owner!=null && date !in owner.reviewedStart..owner.reviewedEnd
+    var confirmed by rememberSaveable(date,city?.id,activity,owner?.reviewedStart,owner?.reviewedEnd){mutableStateOf(false)}
     var version by rememberSaveable{mutableStateOf(initialRevision)}
-    GuardFormChanges(chosen,selected,version)
     var note by rememberSaveable{mutableStateOf("")}
-    GuardFormChanges(note)
-    var owner by remember{mutableStateOf<YDateSelection?>(null)}
+    GuardFormChanges(chosen,selected,version,activity,note)
+    var picker by remember{mutableStateOf<YDateSelection?>(null)}
+    val busy by vm.busy.collectAsStateWithLifecycle()
     YSheet(travelText(R.string.travel_visit),close){
+        YText(versions.find{it.id==version}?.fields?.name.orEmpty(),LocalYohaku.current.type.section)
+        if(t==null && (options.isNotEmpty() || activity.isNotEmpty())){
+            TravelChoice(word("关联旅行","関連する旅"),activity,
+                listOf("" to word("个人到访","個人の訪問"))+options.map{it.first.activityId to it.second}){activity=it}
+        }
         YListRow(word("到访城市","訪問した都市"),value=city?.displayName()?:word("未指定","未指定"),
-            note=city?.zoneId?:t.defaultZone,onClick={choosing=true})
-        if(choosing)CityPicker(vm,p.bookId,t.defaultZone,emptyList(),{choosing=false}){selected=Json.encodeToString(it);choosing=false}
-        YDateFields(listOf(YDateField("visit",word("日期","日付"),date,true)),owner,{owner=it},{_,d->chosen=d})
+            note=city?.zoneId?:zone,onClick={choosing=true})
+        if(choosing)CityPicker(vm,p.bookId,zone,emptyList(),{choosing=false}){selected=Json.encodeToString(it);choosing=false}
+        YDateFields(listOf(YDateField("visit",word("日期","日付"),date,true)),picker,{picker=it},{_,d->chosen=d})
         if(date>today)ActivityFieldError(word("当地今天是 $today，不能提前确认","現地の今日は $today です。未来の訪問は記録できません"))
         else if(outside)YToggle(word("确认补录旅期外的到访","旅行期間外の訪問として記録する"),confirmed,{confirmed=it})
-        TravelChoice(word("当时资料","訪問当時の情報"),version,versions.map{it.id to "v${it.seq} · "+it.fields.name+" · "+it.fields.address}){version=it}
+        if(versions.size>1)TravelChoice(word("当时资料","訪問当時の情報"),version,versions.map{
+            it.id to listOf("v${it.seq}",it.fields.name,it.fields.address).filter(String::isNotBlank).joinToString(" · ")
+        }){version=it}
         YField(word("到访备注","訪問メモ"),note,{note=it})
-        YButton(word("确认到访","訪問を確定"),{vm.execute(close){vm.travel.visit(p,t.activityId,versions.first{it.id==version},date,note,city,confirmed)}},
-            Modifier.testTag("visit-confirm"),primary=true,enabled=date<=today&&(!outside||confirmed)&&versions.any{it.id==version}&&(p.cityId==null||city!=null))
+        SheetDock {
+            YButton(word("确认到访","訪問を確定"),{
+                vm.execute({
+                    saved()
+                    vm.notifyDone(p.bookId,"已记录到访","訪問を記録しました")
+                }){vm.travel.visit(p,owner?.activityId,versions.first{it.id==version},date,note,city,confirmed)}
+            },Modifier.testTag("visit-confirm"),primary=true,
+                enabled=!busy && (activity.isEmpty() || owner!=null) && date<=today && (!outside||confirmed) &&
+                    versions.any{it.id==version} && (p.cityId==null||city!=null))
+        }
     }
 }
 

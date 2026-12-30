@@ -62,10 +62,17 @@ class TravelMoneyTest {
         val (first,last)=hotel.quote.portions
         assertEquals(0L,total().declared)
         assertTrue(total().disputed.isNotEmpty())
+        assertEquals(setOf(hotel.id),total().reviewCosts)
         val match=tr.previewPayment(b,"E:"+deposit,request(state().trip,MatchLine(first.id,10000,10000)))
         assertEquals(43000L,snapshot().activitySpent(a))
         tr.commitPayment(match)
+        val detach=tr.previewPayment(b,"E:"+deposit,request(state().trip))
+        tr.commitPayment(detach)
+        assertTrue(total().disputed.isNotEmpty())
+        tr.undoDetach(detach)
         val x=total()
+        assertTrue(x.reviewCosts.isEmpty())
+        assertEquals(24250L,x.dailyShare(requireNotNull(x.free),plan.days.size))
         assertEquals(listOf(43000L,40000L,60000L,143000L,137000L,97000L,37000L),listOf(x.spent,x.due,x.estimate,x.total,x.balance,x.free,x.planned))
         val held=r.previewReserve(b,ReserveInput(a,"宿",today,yen(35000)))
         assertTrue(r.commitReserve(held))
@@ -547,6 +554,12 @@ class TravelMoneyTest {
         assertEquals(4000L,change.before!!.parts["ME"])
         assertEquals(5000L,change.after!!.parts["ME"])
         assertTrue(r.commitOtherTreat(review))
+        assertEquals(5000L,state().accounts.assigned("T:"+key).single().originals()["ME"])
+        val edited=byPlan.copy(title="会食",weights=mapOf("ME" to "5000",friend to "3000"),
+            followShares=false,treatId=key,category=category)
+        tr.commitSharing(tr.previewSharing(state().trip,edited))
+        assertEquals(key,snapshot().treats.single{it.eventId==null&&it.name=="会食"}.id)
+        assertEquals(category,state().accounts.categories.single{it.treatId==key}.categoryId)
         assertEquals(5000L,state().accounts.assigned("T:"+key).single().originals()["ME"])
     }
 

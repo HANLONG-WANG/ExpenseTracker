@@ -2,20 +2,15 @@ package com.yohaku.expensetracker.ui.features.travel
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.yohaku.expensetracker.R
 import com.yohaku.expensetracker.data.db.*
 import com.yohaku.expensetracker.data.repository.*
 import com.yohaku.expensetracker.data.travel.*
@@ -24,28 +19,16 @@ import com.yohaku.expensetracker.ui.components.*
 import com.yohaku.expensetracker.ui.features.*
 import com.yohaku.expensetracker.ui.theme.*
 import java.time.*
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.style.TextAlign
-import com.yohaku.expensetracker.domain.model.Money
-import com.yohaku.expensetracker.domain.model.Currency
-import kotlin.math.roundToInt
+import androidx.activity.result.PickVisualMediaRequest
 
 @Composable internal fun PlanUi.ReviewLinks(){
     val history by remember(t.bookId){vm.travel.dao.history(t.bookId)}.collectAsStateWithLifecycle(emptyList())
     val visits=history.filter{it.activityId==t.activityId}
     val cities=visits.mapNotNull{it.cityId}.distinct()
     val directory by remember(t.bookId){vm.travel.dao.cities(t.bookId)}.collectAsStateWithLifecycle(emptyList())
-    val photos=assets.filter{it.activityId==t.activityId&&it.kind in setOf("PHOTO","COVER")&&it.mime.startsWith("image/")}
+    val photos=albumPhotos()
     if(photos.isNotEmpty())Row(Modifier.horizontalScroll(rememberScrollState())){photos.take(4).forEach{a->Photo(vm,a){show("photo",a.id)}}}
     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){directory.filter{it.id in cities}.forEach{city->StampTile(city){show("world",city.id)}}}
     TravelGroup{
@@ -59,10 +42,18 @@ import kotlin.math.roundToInt
     val visits=history.filter{it.activityId==t.activityId}
     val ids=visits.map{aliases[it.placeId]?:it.placeId}.toSet()
     val allCities by remember(t.bookId){vm.travel.dao.cities(t.bookId)}.collectAsStateWithLifecycle(emptyList())
-    val photos=assets.filter{it.activityId==t.activityId&&it.kind in setOf("PHOTO","COVER")&&it.mime.startsWith("image/")}
+    val photos=albumPhotos()
     TravelPage(word("旅行回顾","旅の振り返り"),close){
         val activity=s.activities.single{it.id==t.activityId}
         TripCover(activity,t,vm)
+        YList{
+            YListRow(word("旅行照片","旅の写真"),Modifier.testTag("review-photos"),value=photos.size.toString(),onClick={show("album")})
+            YListRow(word("费用回顾","費用の振り返り"),Modifier.testTag("review-report"),value=cash(totals().spent),note=basisName(t.budgetBasis),onClick={show("report")})
+            YListRow(word("原计划与到访","出発時の予定と訪問"),Modifier.testTag("review-compare"),onClick={show("compare")})
+        }
+        if(photos.isNotEmpty())Row(Modifier.horizontalScroll(rememberScrollState())){
+            photos.take(5).forEach{photo->Photo(vm,photo){show("photo",photo.id)}}
+        }
         TravelSection("",word("${p.days.size} 天 · ${ids.size} 个地点 · ${visits.size} 次到访","${p.days.size} 日 · ${ids.size} か所 · 訪問 ${visits.size} 回"))
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             allCities.filter{city->visits.any{it.cityId==city.id}}.forEach{city->StampTile(city){show("world",city.id)}}
@@ -83,15 +74,13 @@ import kotlin.math.roundToInt
         FactRow(word("计划距离","予定の距離"),travelLength(distance.planned))
         if(distance.used>0)FactRow(word("确认乘坐","乗車済み"),travelLength(distance.used))
         if(distance.missing>0)YText(word("另有 ${distance.missing} 段距离未知","ほか ${distance.missing} 区間は距離不明"))
-        YListRow(word("原计划与到访","出発時の予定と訪問"),Modifier.testTag("review-compare"),onClick={show("compare")})
-        YListRow(word("费用回顾","費用の振り返り"),Modifier.testTag("review-report"),value=cash(totals().spent),onClick={show("report")})
         for(liked in listOf(true,false)){
             val places=library.filter{it.place.id !in aliases}.filter{item->
                 val fav=favorites.find{it.placeId==item.place.id}
                 if(liked)item.place.id in ids && (fav?.preference?:item.place.preference).liked else fav!=null&&item.place.id !in ids
             }
-            TravelSection(if(liked)"01" else "02",if(liked)word("喜欢的地点","好きな場所")else word("没去成的收藏","行けなかったお気に入り"))
-            if(places.isEmpty())YText("—")
+            if(places.isEmpty())continue
+            TravelSection("",if(liked)word("喜欢的地点","好きな場所")else word("没去成的收藏","行けなかったお気に入り"))
             places.forEach{item->
                 val visit=visits.filter{(aliases[it.placeId]?:it.placeId)==item.place.id}.maxWithOrNull(compareBy<Visit>{it.date}.thenBy{it.confirmedAt})
                 val label=if(visit==null)item.fields.name else pinned.find{it.id==visit.revisionId}?.fields?.name?:return@forEach
@@ -99,8 +88,6 @@ import kotlin.math.roundToInt
                     onClick={show("place",visit?.let{it.placeId+"/"+it.revisionId}?:item.place.id)})
             }
         }
-        YListRow(word("旅行照片","旅の写真"),Modifier.testTag("review-photos"),value=photos.size.toString(),onClick={show("album")})
-        Row(Modifier.horizontalScroll(rememberScrollState())){photos.take(5).forEach{photo->Photo(vm,photo){show("photo",photo.id)}}}
         YLink(word("分享回顾","振り返りを共有"),{show("product","review")})
         YButton(word("复制旅行","旅をコピー"),{show("copy")},Modifier.testTag("review-copy"),primary=true)
     }
@@ -188,15 +175,51 @@ import kotlin.math.roundToInt
         }
     }
 }
-@Composable private fun Photo(vm:AppViewModel,a:Asset,open:()->Unit){
-    val file by produceState<FileBlobEntity?>(null,a){value=a.fileId?.let{vm.repository.dao.file(a.bookId,it)}}
-    file?.let{MediaThumbnail(vm.repository,it,Modifier.padding(3.dp).size(106.dp).clickable(role=Role.Button,onClickLabel=a.originalName,onClick=open),crop=true)}
+internal fun Asset.isAlbumPhoto()=(kind=="PHOTO" || kind=="COVER") && mime.startsWith("image/")
+
+private fun PlanUi.albumPhotos()=assets.filter{it.activityId==t.activityId && it.isAlbumPhoto()}
+
+@Composable internal fun Photo(vm:AppViewModel,a:Asset,modifier:Modifier=Modifier.size(106.dp),open:()->Unit){
+    val file by produceState<FileBlobEntity?>(null,a.fileId){value=a.fileId?.let{vm.repository.dao.file(a.bookId,it)}}
+    val theme=LocalYohaku.current
+    val frame=when(theme.id){
+        "journal"->Modifier.padding(5.dp).rotate(if(a.id.hashCode()%2==0)1.8f else -1.8f)
+            .shadow(2.dp).background(theme.surface).padding(start=5.dp,end=5.dp,top=5.dp,bottom=12.dp)
+        "objects"->Modifier.padding(5.dp).shadow(3.dp,RoundedCornerShape(15.dp)).background(theme.surface)
+            .padding(3.dp).clip(RoundedCornerShape(12.dp))
+        else->Modifier.padding(2.dp)
+    }
+    Box(modifier.then(frame).background(theme.soft).clickable(role=Role.Button,onClickLabel=a.originalName,onClick=open)){
+        file?.let{MediaThumbnail(vm.repository,it,Modifier.fillMaxSize(),crop=true)}
+        if(a.kind=="COVER")YText(word("封面","カバー"),12,Modifier.align(Alignment.BottomStart)
+            .background(theme.ink).padding(horizontal=6.dp,vertical=2.dp),color=theme.surface)
+    }
 }
+
 @Composable internal fun PlanUi.Album(){
-    val photos=assets.filter{it.activityId==t.activityId&&it.kind in setOf("PHOTO","COVER")&&it.mime.startsWith("image/")}
-    TravelPage(word("旅行照片","旅の写真"),close){
-        ImportControls(vm,FileTarget(t.bookId,t.activityId,date=date,kind="PHOTO",tripUuid=t.tripUuid))
-        FlowRow{photos.forEach{photo->Photo(vm,photo){show("photo",photo.id)}}}
+    val photos=albumPhotos()
+    val context=LocalContext.current
+    val cover=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()){uri->
+        if(uri!=null)vm.inbox.submit(context,listOf(uri),target=t.target().copy(kind="COVER"))
+    }
+    TravelPage(word("旅行照片","旅の写真"),close,action={
+        YLink(word("更换封面","カバー変更"),{
+            cover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },Modifier.testTag("album-cover"))
+    }){
+        ImportControls(vm,t.target().copy(date=LocalTravelDay.current,kind="PHOTO"))
+        val columns=if(LocalYohaku.current.id=="journal")2 else 3
+        photos.sortedBy{it.date.orEmpty()}.groupBy{it.date}.forEach{(day,group)->
+            TravelSection("",day?:word("整趟旅行","旅全体"))
+            group.chunked(columns).forEach{row->
+                Row(Modifier.fillMaxWidth()){
+                    row.forEach{photo->key(photo.id){
+                        Photo(vm,photo,Modifier.weight(1f).aspectRatio(1f)){show("photo",photo.id)}
+                    }}
+                    if(row.size<columns)Spacer(Modifier.weight((columns-row.size).toFloat()))
+                }
+            }
+        }
     }
 }
 @Composable internal fun PlanUi.PhotoEditor(a:Asset){
@@ -211,135 +234,43 @@ import kotlin.math.roundToInt
             requireNotNull(context.contentResolver.openOutputStream(uri)).use{out->vm.repository.mediaFile(blob).inputStream().use{it.copyTo(out)}}
         }
     }
-    GuardUnsavedChanges(d!=a.date||place!=a.placeId||cover!=(a.kind=="COVER"))
-    YSheet(a.originalName,close){
+    val changed=d!=a.date||place!=a.placeId||cover!=(a.kind=="COVER")
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    TravelDraft(word("管理照片","写真の管理"),changed,busy,close){
         var preview by remember{mutableStateOf(false)}
-        Photo(vm,a){preview=true}
-        if(preview){
-            val file by produceState<FileBlobEntity?>(null,a){value=a.fileId?.let{vm.repository.dao.file(a.bookId,it)}}
-            file?.let{MediaPreview(vm.repository,it,{preview=false})}
+        val file by produceState<FileBlobEntity?>(null,a.fileId){value=a.fileId?.let{vm.repository.dao.file(a.bookId,it)}}
+        file?.let{blob->
+            val theme=LocalYohaku.current
+            val frame=when(theme.id){
+                "journal"->Modifier.shadow(2.dp).background(theme.surface).padding(8.dp)
+                "objects"->Modifier.clip(RoundedCornerShape(18.dp)).background(theme.soft)
+                else->Modifier.background(theme.soft)
+            }
+            MediaThumbnail(vm.repository,blob,Modifier.fillMaxWidth().height(225.dp).then(frame)
+                .clickable(role=Role.Button,onClickLabel=word("放大照片","写真を拡大")){preview=true})
+            if(preview)MediaPreview(vm.repository,blob.copy(mime=a.mime,originalName=a.originalName),{preview=false})
         }
+        YText(a.originalName,LocalYohaku.current.type.label,color=LocalYohaku.current.muted)
         TravelChoice(word("日期","日付"),d.orEmpty(),listOf("" to word("整趟旅行","旅全体"))+p.days.map{it.date to label(it.date)}){d=it.opt()}
         TravelChoice(word("地点","場所"),place.orEmpty(),listOf("" to word("不指定","指定なし"))+scopedPlaces("",place).map{it.place.id to it.fields.name}){place=it.opt()}
         YToggle(word("用作封面","カバーに設定"),cover,{cover=it})
-        YButton(word("保存","保存"),{vm.execute(close){vm.travel.photo(t,a,d,place,cover)}},primary=true)
+        SheetDock {
+            YButton(word("保存修改","変更を保存"),{vm.execute(close){vm.travel.photo(t,a,d,place,cover)}},primary=true,enabled=changed&&!busy)
+        }
         YLink(word("导出图文","画像を書き出す"),{show("product","photo:"+a.id)})
         if(a.origin=="MATERIAL")YLink(word("导出原图（含元数据）","元の写真を保存（メタデータを含む）"),{export.launch(a.originalName)})
         YLink(word("移除照片","写真を削除"),{delete=true},danger=true)
     }
-    if(delete)YSheet(word("从本次旅行移除，独占文件会永久删除。","旅から外し、専用ファイルを完全に削除します。"),{delete=false},danger=true){
-        YButton(word("删除","削除"),{vm.execute(close){vm.travel.detach(a)}},danger=true)
+    if(delete)YSheet(word("移除照片？","写真を外しますか？"),{delete=false},danger=true){
+        YText(a.originalName,bold=true)
+        YText(word("从本次旅行移除，独占文件会永久删除。","旅から外し、専用ファイルを完全に削除します。"))
+        YActionRow {
+            YButton(word("取消","キャンセル"),{delete=false})
+            YButton(word("移除照片","写真を外す"),{vm.execute(close){vm.travel.detach(a)}},primary=true,danger=true,enabled=!busy)
+        }
     }
 }
 
-@Composable private fun StampTile(city:City,open:()->Unit){
-    val theme=LocalYohaku.current
-    val journal=theme.id=="journal"
-    val objects=theme.id=="objects"
-    val shape=if(objects)RoundedCornerShape(18.dp) else if(journal)CircleShape else RoundedCornerShape(0.dp)
-    Column(Modifier.padding(vertical=6.dp).width(104.dp).then(when{
-        objects->Modifier.shadow(3.dp,shape).background(theme.soft)
-        journal->Modifier.rotate(if(city.name.length%2==0)-6f else 5f).border(2.dp,theme.warm,shape)
-        else->Modifier.border(1.dp,theme.ink,shape)
-    }).testTag("stamp-"+city.id).clickable(role=Role.Button,onClick=open).padding(9.dp),horizontalAlignment=Alignment.CenterHorizontally){
-        TripArt(if(objects||journal)"STAMP" else "CITY",Modifier.size(56.dp))
-        YText(city.displayName(),14,color=if(journal)theme.warm else theme.ink)
-    }
-}
-
-@Composable internal fun World(s:BookSnapshot,vm:AppViewModel,initial:String="",close:()->Unit){
-    val b=s.book.id
-    val trips by remember(b){vm.travel.dao.observeTrips(b)}.collectAsStateWithLifecycle(emptyList())
-    val history by remember(b){vm.travel.dao.history(b)}.collectAsStateWithLifecycle(emptyList())
-    val directory by remember(b){vm.travel.dao.cities(b)}.collectAsStateWithLifecycle(emptyList())
-    val eligible=trips.filter{t->t.enabled&&s.availableActivities.any{it.id==t.activityId}}
-    val visits=history.filter{v->eligible.any{it.activityId==v.activityId}}
-    val cities=directory.filter{c->visits.any{it.cityId==c.id}}
-    val points=cities.filter{it.latE7!=null&&"MAP" in it.coordUses.split(',')&&it.coordSource!=null&&it.coordLicense!=null&&it.coordVersion!=null&&it.attribution!=null}
-    var selected by rememberSaveable{mutableStateOf(initial)}
-    var archive by rememberSaveable{mutableStateOf("")}
-    val theme=LocalYohaku.current
-    TravelPage(word("世界足迹","世界の足あと"),close){
-        var size by remember{mutableStateOf(IntSize.Zero)}
-        var zoom by remember{mutableStateOf<City?>(null)}
-        val scale=if(zoom==null)1f else 26f
-        fun City.x()=(lngE7!!/1e7f+180)/360
-        fun City.y()=(90-latE7!!/1e7f)/180
-        val cx=zoom?.x()?:.5f
-        val cy=zoom?.y()?:.5f
-        Box(Modifier.fillMaxWidth().aspectRatio(2f).clipToBounds().background(theme.soft).onSizeChanged{size=it}){
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
-                Image(painterResource(R.drawable.travel_world),null,Modifier.matchParentSize().graphicsLayer{
-                    scaleX=scale;scaleY=scale;translationX=(.5f-cx)*scale*size.width;translationY=(.5f-cy)*scale*size.height
-                },colorFilter=ColorFilter.tint(theme.ink.copy(alpha=.32f)))
-                val groups=points.groupBy{((it.x()-cx)*scale*8).roundToInt() to ((it.y()-cy)*scale*4).roundToInt()}
-                groups.values.forEach{group->
-                    val c=group.first()
-                    val title=group.map{it.displayName()}.joinToString()
-                    Box(Modifier.absoluteOffset{IntOffset((((c.x()-cx)*scale+.5f)*size.width).roundToInt()-24.dp.roundToPx(),
-                        (((c.y()-cy)*scale+.5f)*size.height).roundToInt()-24.dp.roundToPx())}.size(48.dp)
-                        .semantics{contentDescription=title}.clickable(role=Role.Button){if(group.size>1&&zoom==null)zoom=c else selected=c.id},
-                        contentAlignment=Alignment.Center){
-                        Box(Modifier.size(if(group.size>1)24.dp else 13.dp).background(theme.accent,CircleShape),contentAlignment=Alignment.Center){
-                            if(group.size>1)YText(group.size.toString(),13,color=theme.surface)
-                        }
-                    }
-                }
-            }
-        }
-        if(zoom!=null)YLink(word("返回世界地图","世界地図へ"),{zoom=null})
-        YText("Made with Natural Earth",12)
-        if(cities.isEmpty())YText(word("暂无已确认的城市","訪問済みの都市はありません"))
-        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            cities.forEach{city->StampTile(city){selected=city.id}}
-        }
-        cities.filterNot{it in points}.forEach{YText(it.displayName()+word(" · 未定位"," · 位置未設定"))}
-        if(visits.any{it.cityId==null})YText(word("未指定城市","都市未指定")+" · "+visits.count{it.cityId==null})
-    }
-    cities.find{it.id==selected}?.let{city->
-        YSheet(city.displayName(),{selected=""}){
-            val list=visits.filter{it.cityId==city.id}
-            city.sourceInfo()
-            list.groupBy{it.activityId}.forEach{(id,group)->
-                val a=s.availableActivities.single{it.id==id}
-                val places by produceState<List<PlaceRevision>>(emptyList(),group){value=vm.travel.places.pinned(b,group.map{it.revisionId}.distinct())}
-                val assets by remember(b,id){vm.travel.places.assets(b,id)}.collectAsStateWithLifecycle(emptyList())
-                YListRow(a.name,Modifier.testTag("archive-"+id),note=group.map{it.date}.distinct().joinToString(),onClick={archive=id})
-                YText(places.joinToString(" · "){it.fields.name})
-                Row(Modifier.horizontalScroll(rememberScrollState())){
-                    assets.filter{it.kind in setOf("PHOTO","COVER")&&it.mime.startsWith("image/")&&group.any{v->v.placeId==it.placeId||it.placeId==null&&v.date==it.date}}.forEach{photo->Photo(vm,photo){archive=id}}
-                }
-            }
-        }
-    }
-    eligible.find{it.activityId==archive}?.let{trip->
-        val a=s.availableActivities.single{it.id==archive}
-        val state by produceState<PlanState?>(null,trip){value=vm.travel.state(b,trip.activityId)}
-        val assets by remember(b,archive){vm.travel.places.assets(b,archive)}.collectAsStateWithLifecycle(emptyList())
-        var selectedPhoto by remember{mutableStateOf<Asset?>(null)}
-        TravelPage(a.name,{archive=""}){
-            TripCover(a,trip,vm)
-            YText(trip.defaultZone)
-            Row(Modifier.horizontalScroll(rememberScrollState())){
-                assets.filter{it.kind in setOf("PHOTO","COVER")&&it.mime.startsWith("image/")}.forEach{photo->Photo(vm,photo){selectedPhoto=photo}}
-            }
-            selectedPhoto?.let{photo->
-                val file by produceState<FileBlobEntity?>(null,photo){value=photo.fileId?.let{vm.repository.dao.file(b,it)}}
-                file?.let{MediaPreview(vm.repository,it,{selectedPhoto=null})}
-            }
-            state?.let{data->
-                val members by produceState<List<Member>>(emptyList(),trip){value=vm.travel.dao.members(b,archive)}
-                if(members.isNotEmpty())FactRow(basisName(trip.budgetBasis),Money(Currency.valueOf(s.book.currency),s.travelTotals(trip,data.plan,data.accounts,members).spent).display())
-                data.plan.days.forEach{d->
-                    TravelSection(d.date.replace('-','/'),d.zone)
-                    data.plan.stops(d.date).filterNot{it.system}.forEach{n->
-                        FactRow(n.title,if(data.plan.facts.any{it.node==n.id})word("已到访","訪問済み")else if(n.skipped)word("跳过","スキップ")else "—")
-                    }
-                }
-            }
-        }
-    }
-}
 @Composable internal fun CopyTrip(vm:AppViewModel,s:BookSnapshot,initial:Trip?,onCreated:()->Unit={},close:()->Unit){
     val trips by remember(s.book.id){vm.travel.dao.observeTrips(s.book.id)}.collectAsStateWithLifecycle(emptyList())
     val available=trips.filter{t->t.enabled&&s.availableActivities.any{it.id==t.activityId}}

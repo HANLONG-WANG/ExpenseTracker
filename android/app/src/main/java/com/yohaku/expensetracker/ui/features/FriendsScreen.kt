@@ -22,7 +22,8 @@ import kotlin.math.abs
         return
     }
     // Someone who left an activity still belongs to it here while something was shared.
-    fun activities(id:String)=s.activities.filter{a->s.participants.any{it.activityId==a.id&&it.friendId==id}||s.sharedTreats(a.id,id).any{it.deletedAt==null}}
+    val byActivity=remember(s){s.activities.associate{a->a.id to s.friendBalances(a.id).associateBy{it.friend.id}}}
+    fun activities(id:String)=s.activities.filter{a->id in byActivity.getValue(a.id)}
     if(friend==null) {
         YPageHeader(pageName("friends")){YIconButton("add",word("添加朋友","友達を追加"),{editing=""},Modifier.testTag("friend-add"))}
         if(s.friends.isEmpty())YEmpty(word("还没有朋友","友達はまだいません"),{editing=""},word("添加朋友","友達を追加"))
@@ -42,8 +43,9 @@ import kotlin.math.abs
             ThemeSection(word("往来","やり取り"),info=word("每个活动各算各的，不跨活动相加，也不是必须还的欠款。","シーンごとに計算し、合算はしません。返すべき借金でもありません。"))
             YList {
                 shared.sortedByDescending{it.startDate}.forEach{a->
-                    val difference=s.friendBalances(a.id).find{it.friend.id==friend.id}?.difference?:0L
-                    val side=if(difference==0L)word("已平衡","差額なし")else if(difference>0)word("你多付","あなたが多く負担")else word("对方多付","相手が多く負担")
+                    val balance=byActivity.getValue(a.id).getValue(friend.id)
+                    val difference=balance.difference
+                    val side=if(!balance.hasHistory)word("还没有往来","やり取りはまだありません")else if(difference==0L)word("已平衡","差額なし")else if(difference>0)word("你多付","あなたが多く負担")else word("对方多付","相手が多く負担")
                     YListRow(a.name,Modifier.testTag("friend-activity-${a.id}"),value=if(difference==0L)"" else Money(currency,abs(difference)).display(),
                         note=shortPeriod(a.startDate,a.endDate)+" · "+side,status=if(a.deletedAt!=null)word("活动已删除","シーン削除済み")else "",valueColor=if(difference<0)LocalYohaku.current.warm else LocalYohaku.current.accent,
                         onClick={vm.openActivityFriend.value=a.id to friend.id;vm.navigate("life/"+a.id)})

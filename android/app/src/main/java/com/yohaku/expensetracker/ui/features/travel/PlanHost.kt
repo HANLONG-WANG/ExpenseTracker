@@ -118,6 +118,8 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
         }
     }
     val (state,detail)=current?:return null
+    val directory by remember(b){r.dao.cities(b)}.collectAsStateWithLifecycle(detail.cities)
+    val activeCities=detail.cities.map { original -> directory.find{it.id==original.id} ?: original }
     val library by remember(b){r.places.library(b)}.collectAsStateWithLifecycle(emptyList())
     val favorites by remember(b,a){r.places.favorites(b,a)}.collectAsStateWithLifecycle(emptyList())
     val assets by remember(b,a){r.places.assets(b,a)}.collectAsStateWithLifecycle(emptyList())
@@ -125,13 +127,17 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
     val local=state.plan.today(journeyNow(vm),trip.defaultZone)
     val today=local.day.date
     val active=date?.takeIf{key->state.plan.days.any{it.date==key}}?:today.takeIf{it in trip.reviewedStart..trip.reviewedEnd}?:state.plan.days.first().date
-    return PlanUi(vm,s,state,detail.members,detail.cities,library,favorites,assets+photos,active,select,tab,{entry(date?:today.takeIf{local.phase==Phase.TODAY})},rememberSaveable(trip.tripUuid,saver=MapSelection.saver){MapSelection()},rememberSaveable(trip.tripUuid){mutableStateOf(null)},
+    return PlanUi(vm,s,state,detail.members,activeCities,library,favorites,assets+photos,active,select,tab,{entry(active)},rememberSaveable(trip.tripUuid,saver=MapSelection.saver){MapSelection()},rememberSaveable(trip.tripUuid){mutableStateOf(null)},
         rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())},remember(trip.tripUuid){mutableStateOf(null)},
         rememberSaveable(trip.tripUuid){mutableStateOf(emptyList())},rememberSaveable(trip.tripUuid){mutableStateOf(false)})
 }
 
 @Composable internal fun PlanUi.Sheets(){
     val ui=this
+    var templateChange by remember(t.tripUuid){mutableStateOf<Pair<Preparation,Preparation>?>(null)}
+    LaunchedEffect(prep){
+        if(templateChange?.second!=prep)templateChange=null
+    }
     stack.value.forEachIndexed{index,route->key(index,route){
         val page=route.substringBefore('|')
         val id=route.substringAfter('|')
@@ -154,9 +160,9 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
                 MapActions(vm,Endpoint(o.title,o.place,o.revision),trip=t)
                 YLink(word("查看订单","予約を見る"),{show("order",o.id)})
             }}
-            "checklist"->Checklist()
+            "checklist"->Checklist(templateChange?.takeIf{it.second==prep}?.first){templateChange=null}
             "check"->CheckEditor(id)
-            "templates"->Templates(id.toBoolean())
+            "templates"->Templates(id.toBoolean()){next->templateChange=prep to next}
             "alerts"->AlertPage(id)
             "calendar"->CalendarPage(id)
             "usage"->UsagePage(close)
@@ -171,7 +177,8 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
             "node"->p.nodes.find{it.id==id}?.let{NodeSheet(it)}
             "edit"->StopEditor(p.nodes.find{it.id==id},id)
             "day"->DaySheet()
-            "times"->Issues()
+            "times"->Issues(id)
+            "companions"->AddFriendsSheet(s,s.activities.single{it.id==t.activityId},vm,close)
             "leg"->MoveSheet(id)
             "transfer"->Transfer(id)
             "costs"->Costs()
@@ -223,58 +230,7 @@ internal class PlanUi(val vm:AppViewModel,val s:BookSnapshot,val state:PlanState
                 }){
                     require(vm.travel.applyPlan(r)){"行程已改变，请重新核对 / 旅程が変更されました。再確認してください"}
                 }
-            },Modifier.testTag("plan-apply"),primary=true,enabled=!busy)}
-        }
-    }
-}
-
-@Composable internal fun PlanUi.QuickLinks(){
-    YLink(word("清单","リスト")+" ${prep.items.count{it.done}} / ${prep.items.size}",{show("checklist")},Modifier.testTag("trip-checklist"))
-    FlowRow(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-        YLink(travelText(R.string.travel_orders)+" "+p.orders.count{it.active},{show("orders")},Modifier.testTag("trip-orders"))
-        YLink(travelText(R.string.travel_wallet)+" "+p.tickets.size,{show("tickets")},Modifier.testTag("trip-tickets"))
-        YLink(travelText(R.string.travel_versions),{show("versions")},Modifier.testTag("plan-versions"))
-    }
-}
-@Composable internal fun PlanUi.Shortcuts(){
-    val ui=this
-    FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
-        YLink(travelText(R.string.travel_weather),{show("weather")},Modifier.testTag("trip-weather"))
-        YLink(travelText(R.string.travel_timetable),{show("transit")},Modifier.testTag("trip-transit"))
-        YLink(travelText(R.string.travel_usage),{show("usage")},Modifier.testTag("trip-usage"))
-    }
-    val outside=p.nodes.filter{n->n.date.isNotEmpty() && n.date !in t.reviewedStart..t.reviewedEnd && !n.system}
-    if(outside.isNotEmpty())YDisclosureOutside(outside)
-    val times=p.times(date)
-    val problems=times.issues.filter{it.warning}
-    if(problems.isNotEmpty())YListRow(word("需要处理","要確認"),value=problems.size.toString(),note=problem(problems.first()),onClick={show("times")})
-    YText(travelText(R.string.travel_plan_today),LocalYohaku.current.type.section)
-    p.days.forEach{d->
-        val stops=p.stops(d.date)
-        YListRow(label(d.date),value=d.title,note=stops.take(3).joinToString(" → "){it.title},
-            onClick={ui.select(d.date);ui.tab("plan")})
-    }
-}
-
-@Composable internal fun PlanUi.AddRows(done:()->Unit) {
-    listOf("add" to travelText(R.string.travel_add_stop),"TRANSPORT" to travelText(R.string.travel_add_transport),
-        "STAY" to travelText(R.string.travel_add_stay),"MEAL" to travelText(R.string.travel_add_booking),
-        "proof" to travelText(R.string.travel_add_ticket)).forEach{(key,label)->
-        YListRow(label,Modifier.testTag("trip-add-$key"),onClick={done();if(key in listOf("add","proof"))show(key) else show("book",key)})
-    }
-}
-
-
-@Composable private fun PlanUi.YDisclosureOutside(nodes:List<Stop>){
-    var expanded by rememberSaveable{mutableStateOf(false)}
-    YDisclosure(travelText(R.string.travel_outside_dates),expanded,{expanded=!expanded},summary=nodes.size.toString()){
-        nodes.forEach{n->
-            YListRow(n.title,note=listOfNotNull(n.date,n.time).joinToString(" · "),arrow=n.order!=null||!p.locked(n),
-                onClick=when{
-                    n.order!=null->{ {show("order",n.order)} }
-                    !p.locked(n)->{ {picked.value=listOf(n.id);show("transfer","move")} }
-                    else->null
-                })
+            },Modifier.testTag("plan-apply"),primary=true,enabled=!busy && r.canApply)}
         }
     }
 }
