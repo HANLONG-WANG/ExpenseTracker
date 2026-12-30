@@ -101,12 +101,12 @@
 
 ## 安装
 
-需要 Android 10 及以上版本。1.3.1（版本码 15）的个人安装包保存在本机 `~/下载/`，内含受限的底图密钥，不上传 GitHub。
+需要 Android 10 及以上版本。个人安装包保存在本机 `~/下载/`。Dev 已更新至 1.4.0，Release 保持 1.3.1。安装包含受限的 Google 密钥，不上传 GitHub。
 
 | 安装包 | 包名 | 说明 |
 | --- | --- | --- |
 | `yohaku-release-1.3.1-code15.apk` | `com.yohaku.expensetracker` | 正式版，固定签名 |
-| `yohaku-debug-1.3.1-code15.apk` | `com.yohaku.expensetracker.dev` | 开发版，可与正式版同时安装；图标为橙底并带 DEV 斜标 |
+| `yohaku-debug-1.4.0-code17.apk` | `com.yohaku.expensetracker.dev` | 开发版，可与正式版同时安装；图标为橙底并带 DEV 斜标 |
 
 ```sh
 adb install -r ~/下载/yohaku-release-1.3.1-code15.apk

@@ -1,16 +1,20 @@
-# 1.3.1 签名与安装
+# 开发版 1.4.0 与正式版 1.3.1 签名与安装
 
-正式包：`~/下载/yohaku-release-1.3.1-code15.apk`，包名`com.yohaku.expensetracker`，versionCode 15。开发包：`~/下载/yohaku-debug-1.3.1-code15.apk`，包名`com.yohaku.expensetracker.dev`，versionCode 15。两者Android 10+，Room v63。两个包仅保存在本机下载目录，复制后核对 SHA-256。
+正式包：`~/下载/yohaku-release-1.3.1-code15.apk`，包名`com.yohaku.expensetracker`，versionCode 15。开发包：`~/下载/yohaku-debug-1.4.0-code17.apk`，包名`com.yohaku.expensetracker.dev`，versionCode 17。两者Android 10+，Room v63。两个包仅保存在本机下载目录，复制后核对 SHA-256。
 
 开发包可直接覆盖阶段A–D开发包，保留资料。正式包使用独立包名与固定正式证书，与开发包并存；安装正式包不会自动搬入开发包账本。不要以卸载开发包作为升级步骤。当前源码提供用户手动的本地完整备份/恢复（整份替换、不加密、不自动备份），无云同步且系统云备份仍关闭；卸载或清除存储会删除该包的账本与内部附件，请先自行导出备份。此功能不追溯加入下列历史发布 APK。
 
 ```sh
-adb -s <serial> install -r ~/下载/yohaku-debug-1.3.1-code15.apk
+adb -s <serial> install -r ~/下载/yohaku-debug-1.4.0-code17.apk
 adb -s <serial> install -r ~/下载/yohaku-release-1.3.1-code15.apk
-sha256sum ~/下载/yohaku-*-1.3.1-code15.apk
+sha256sum ~/下载/yohaku-debug-1.4.0-code17.apk ~/下载/yohaku-release-1.3.1-code15.apk
 ```
 
 手机也可用文件管理器打开APK，按系统提示允许该来源安装。覆盖升级始终保持同包名/同证书、递增versionCode；签名不同的包不能覆盖安装。
+
+## 1.4.0 开发版构建范围
+
+本次仅构建 Debug。包含旅行底图、地点搜索、路线和矩阵月度统计，以及工作台第 9 版的旅行办理兼容修复。未重新构建正式包。
 
 ## 1.3.1 构建范围
 
@@ -33,7 +37,7 @@ sha256sum ~/下载/yohaku-*-1.3.1-code15.apk
 ./gradlew --max-workers=2 :app:assembleRelease
 ```
 
-无正式密钥仍可构建Debug；Release签名校验会失败，不会把未签名包当作正式交付。默认版本1.3.1/code15；后续版本可传`-PyohakuVersionCode=<递增整数> -PyohakuVersionName=<版本>`。0.5.0 APK 证书指纹、哈希及该版本安装/升级结论见[阶段E验收](../docs/phase-e-acceptance.md)。
+无正式密钥仍可构建Debug；Release签名校验会失败，不会把未签名包当作正式交付。默认版本1.4.0/code17；后续版本可传`-PyohakuVersionCode=<递增整数> -PyohakuVersionName=<版本>`。0.5.0 APK 证书指纹、哈希及该版本安装/升级结论见[阶段E验收](../docs/phase-e-acceptance.md)。
 
 ## Google 地图构建配置
 
@@ -61,7 +65,7 @@ ROUTES=
 2. 用 `YOHAKU_MAPS_DIR` 指向单独的仓库外临时目录。先仅在 Debug 文件填入其密钥并设 `MAPS_VERIFIED=true`，另一份文件保持上面的关闭配置。核验包仅供本人使用。先确认正确身份能加载底图，再分别确认包名错误、签名错误时服务拒绝加载。只改变测试包身份，不能为测试放宽密钥限制。
 3. Debug 通过后，使用 Release 配置和正式签名验证。共用密钥时同时核对两组正确身份、未授权包名以及正确包名搭配错误证书的拒绝结果。核验通过后才在各自的常用配置中启用。未通过的保持关闭。核验结束后移除临时配置并取消目录覆盖。
 
-应用不提供运行时配置，修改后须重新构建。已有安装包为 1.3.1/code15，未包含 Places。版本码 16 用于隔离的 Places 联网核验，下次安装包从 17 起。每次构建供实际安装的新版 APK（含核验包）都须按[版本管理规则](../AGENTS.md#版本管理)递增 `versionCode`。
+应用不提供运行时配置，修改后须重新构建。1.3.1/code15 未包含 Places。版本码 16 用于隔离的 Places 联网核验，17 用于 1.4.0 开发版。每次构建供实际安装的新版 APK（含核验包）都须按[版本管理规则](../AGENTS.md#版本管理)递增 `versionCode`。
 
 接入 Places API (New) 时，在对应变体的 `PLACES` 填入独立的 Android 密钥，仅允许 Places API (New) 和获准的包名、SHA-1 组合。分别核验正确身份可用、错误身份被拒绝。禁止复用底图密钥或填入服务端、无限制密钥。留空时不请求 Places，无应用内输入。无需设置供应商日限或填写 `LIMITS`。本机按月估算各 SKU 的免费余量，超额只提醒，可能产生费用。多个安装或项目共用结算账号时须另外核对累计量。
 

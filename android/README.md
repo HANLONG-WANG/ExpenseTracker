@@ -1,4 +1,4 @@
-# 余量 Android · 1.3.1
+# 余量 Android · 1.4.0
 
 ## 旅行跨模块验收（未发版）
 
@@ -42,7 +42,7 @@ Room 55 → 56 → 57 → 58 → 59 → 60 → 61 → 62 → 63，保留备份�
 
 首页重叠旅行可选，旅行模式不改默认记账。点击有效提醒可打开另一账本的相应事项。切换前可选择继续编辑或放弃未保存内容。合付金额已同步到记账草稿时，还可选择保存草稿并前往。离开「上传官方明细」不会提交任务。旅行设置和系统组件列表可添加「今日旅行」，跟随当前账本。推荐票变化或已过期时，组件「票据」回到票夹。总览展示当日行程、可用的天气与日照、下一站、票据和记账。生活 → 世界足迹只统计确认到访，城市坐标和 [Natural Earth 陆地轮廓](app/src/main/assets/travel_world_notice.txt) 各有独立来源。回顾与复制复用旧地点和历史版本。新旅行不带实际付款、已用预留、照片原件、有效票、预约号与到访。选择复用提醒时仍先暂停。完整应用恢复与复制单趟旅行是不同操作。
 
-原生 Kotlin / Compose 本地记账应用。当前版本 1.3.1/code15 接入普通 Google 底图。1.3.0/code10 在活动内加入旅行计划，支持行程、票夹、旅行费用、桌面组件、离线旅行包和图文导出。0.5.0 及以前的历史记录见[阶段E记录](verification/phase-e-status.md)与[UI01–UI27验收](../docs/phase-e-acceptance.md)。历史范围见[开发计划](../docs/plans/development-plan.md)、[阶段A](verification/phase-a-status.md)、[阶段B](verification/phase-b-status.md)、[阶段C](verification/phase-c-status.md)、[阶段D](verification/phase-d-status.md)。
+原生 Kotlin / Compose 本地记账应用。开发版 1.4.0/code17 加入 Places、Routes 和旅行云端办理兼容修复。正式版 1.3.1/code15 接入普通 Google 底图。1.3.0/code10 在活动内加入旅行计划，支持行程、票夹、旅行费用、桌面组件、离线旅行包和图文导出。0.5.0 及以前的历史记录见[阶段E记录](verification/phase-e-status.md)与[UI01–UI27验收](../docs/phase-e-acceptance.md)。历史范围见[开发计划](../docs/plans/development-plan.md)、[阶段A](verification/phase-a-status.md)、[阶段B](verification/phase-b-status.md)、[阶段C](verification/phase-c-status.md)、[阶段D](verification/phase-d-status.md)。
 
 ## 分析、预算、活动、商户、固定支出、模板与汇率整改（2026-12-23）
 
@@ -137,17 +137,17 @@ UI 审查第 3 块。下文较早章节与本节不一致时以本节为准。
 
 ## 安装包
 
-本机个人安装包仅放在 `~/下载/`，不进入仓库。1.3.1 已配置普通底图，安装包包含受限密钥，请勿公开分发。
+本机个人安装包仅放在 `~/下载/`，不进入仓库。两个版本均包含受限密钥，请勿公开分发。
 
 - `yohaku-release-1.3.1-code15.apk` 使用正式包名 `com.yohaku.expensetracker` 和固定正式签名。
-- `yohaku-debug-1.3.1-code15.apk` 使用开发包名 `com.yohaku.expensetracker.dev` 和原开发证书。
-- Android 10+（minSdk 29），target/compile SDK 37，versionCode 15，Room v63。三主题、中日文按账本保存。
+- `yohaku-debug-1.4.0-code17.apk` 使用开发包名 `com.yohaku.expensetracker.dev` 和原开发证书。
+- Android 10+（minSdk 29），target/compile SDK 37，开发版版本码 17、正式版版本码 15，Room v63。三主题、中日文按账本保存。
 - 开发包可覆盖原开发版本。正式包独立安装，与开发包并存，不自动转移开发包资料。覆盖升级不要先卸载；卸载或清除应用存储会删除账本与内部附件。提供手动本地完整备份/恢复，系统云备份仍关闭。
 - 当前仅专用API36模拟器验证，用户实机未连接。精简实机检查、密钥位置和完整安装升级说明见[发行说明](RELEASE.md)。
 
 ```sh
 adb devices
-adb -s <serial> install -r ~/下载/yohaku-debug-1.3.1-code15.apk
+adb -s <serial> install -r ~/下载/yohaku-debug-1.4.0-code17.apk
 adb -s <serial> install -r ~/下载/yohaku-release-1.3.1-code15.apk
 ```
 
